@@ -408,7 +408,7 @@ test_real_build_points_to_the_template_only_in_the_record_of_origin() {
   # stamp, and the script's spec link and two --version texts.
   hits="$(cd "$out" && grep -rnF 'ai-project-template-v2' . | sed 's|^\./||' |
     grep -vE '^CHANGELOG\.md:[0-9]+:  factoincognito/ai-project-template-v2@[0-9a-f]{40}\.$' |
-    grep -vE '^bootstrap-project\.sh:[0-9]+:# https://github\.com/factoincognito/ai-project-template-v2/blob/main/docs/BACKLOG\.md$' |
+    grep -vE '^bootstrap-project\.sh:[0-9]+:# https://github\.com/factoincognito/ai-project-template-v2/blob/main/docs/BACKLOG-DONE\.md$' |
     grep -vF 'built from factoincognito/ai-project-template-v2@$SCRIPT_COMMIT"' |
     grep -vF 'the copy in factoincognito/ai-project-template-v2 that releases are built from"' || true)"
   [ -z "$hits" ] || {
@@ -4467,7 +4467,7 @@ test_project_script_passes_the_forbidden_string_checks() {
   [ -f "$f" ] || die "no $f"
   ! grep -nE 'trig_|PBI-[0-9]|open question [0-9]' "$f" >&2 || die "forbidden pattern in $f"
   ! grep -nF '(PR #' "$f" >&2 || die "(PR # in $f"
-  grep -qE 'https://github\.com/factoincognito/ai-project-template-v2/blob/main/docs/BACKLOG\.md' "$f" ||
+  grep -qE 'https://github\.com/factoincognito/ai-project-template-v2/blob/main/docs/BACKLOG-DONE\.md' "$f" ||
     die "$f header does not link the spec by URL"
 }
 
