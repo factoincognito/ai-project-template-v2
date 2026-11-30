@@ -19,6 +19,11 @@
 # run); git is the real one behind a logging wrapper. Every check run
 # then proves the checker read only: no gh call but a GET, no git command
 # that writes, and the folder unchanged byte for byte.
+#
+# SC2030 and SC2031 (a variable changed in a subshell is lost after it) are
+# off for this file: each test sets the variables and stubs it needs inside
+# ( ... ), so that none of them leaks into the next test.
+# shellcheck disable=SC2030,SC2031
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

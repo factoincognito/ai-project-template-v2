@@ -18,7 +18,7 @@ source-path=SCRIPTDIR
 # so that the shell does not expand them.
 disable=SC2016
 
-# SC2030 and SC2031 (a variable changed in a subshell is lost after it):
-# each test sets the variables and stubs it needs inside ( ... ), so that
-# none of them leaks into the next test.
-disable=SC2030,SC2031
+# SC2030 and SC2031 (a variable changed in a subshell is lost after it) are
+# not turned off here: the three suites whose tests set what they need
+# inside ( ... ) turn them off in their own files, so that every other
+# script is still checked for them.

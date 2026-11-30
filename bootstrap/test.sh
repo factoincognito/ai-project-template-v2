@@ -8,6 +8,10 @@
 # c1): at the end, keep those copies of build.sh where they ran and delete
 # the rest of the work folder, so that bashcov can still read them once
 # this has ended. Unset or any other value: the work folder is deleted.
+# SC2030 and SC2031 (a variable changed in a subshell is lost after it) are
+# off for this file: each test sets the variables and stubs it needs inside
+# ( ... ), so that none of them leaks into the next test.
+# shellcheck disable=SC2030,SC2031
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -4532,6 +4536,27 @@ test_ci_lint_selection_holds_every_script_in_the_three_folders() {
   got="$(cd "$REPO" && eval "$LINT_SELECTION" | tr '\0' '\n' | LC_ALL=C sort)"
   [ -n "$want" ] || die "found no scripts (test is stale)"
   [ "$got" = "$want" ] || die "the selection differs from the scripts: $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") | tr '\n' ' ')"
+}
+
+test_shellcheck_turns_off_the_subshell_checks_in_the_test_files_only() {
+  # SC2030 and SC2031 are off because each test sets what it needs inside
+  # ( ... ) (PBI-1.41 follow-up (1)). Only the three suites that do that
+  # carry the directive, before their first command; .shellcheckrc turns
+  # nothing off for the other scripts, so those are still checked for them.
+  local want='# shellcheck disable=SC2030,SC2031' f
+  ! grep -nE '^[[:space:]]*disable=.*SC203[01]' "$REPO/.shellcheckrc" >&2 ||
+    die ".shellcheckrc turns off SC2030 or SC2031 for every script (line above)"
+  for f in bootstrap/test.sh bootstrap/test-bootstrap-project.sh bootstrap/test-e2e-check.sh; do
+    # the directive is among the comment lines before the first command
+    awk -v want="$want" '/^[[:space:]]*$/ { next } /^#/ { if ($0 == want) found = 1; next } { exit } END { exit !found }' "$REPO/$f" ||
+      die "$f has no '$want' line before its first command"
+  done
+  while IFS= read -r f; do
+    case "$f" in
+      bootstrap/test.sh | bootstrap/test-bootstrap-project.sh | bootstrap/test-e2e-check.sh) ;;
+      *) ! grep -qF "$want" "$REPO/$f" || die "$f turns off SC2030 and SC2031, but is not a suite that needs them" ;;
+    esac
+  done < <(git -C "$REPO" ls-files -- 'bootstrap/*.sh' 'tools/*.sh' '.github/scripts/*')
 }
 
 # lint_fakes <dir> <archive version>: a fake curl that serves an archive
