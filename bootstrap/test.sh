@@ -436,7 +436,8 @@ test_real_build_ships_the_status_stub() {
   # the fixed title, line and headings, and the blocker prefix.
   tr '\n' ' ' <"$body" | tr -s ' ' >"$body.flat"
   for t in 'format of this file' '"# Status"' '"Last update: YYYY-MM-DD"' \
-    'Phase, Current focus, Next step and Blockers' 'starts with "Product Owner:", written exactly so'; do
+    'Phase, Current focus, Next step and Blockers' 'starts with "Product Owner:", written exactly so' \
+    'a reference to a backlog entry, a PR, a commit, a file or a repository is written as a Markdown link'; do
     grep -qF -- "$t" "$body.flat" || die "the format specification in STATUS.md does not say: $t"
   done
   sed '1,/^-->$/d' "$out/STATUS.md" >"$body"

@@ -9,7 +9,9 @@ below says updates this file in the same PR as that change, and sets
 what comes next and what stops it. History lives in Git, the backlog
 and the changelog, not here. A blocker that waits on the product owner
 starts with "Product Owner:", written exactly so; a session that finds
-a blocker resolved removes it.
+a blocker resolved removes it. In the fields, a reference to a backlog
+entry, a PR, a commit, a file or a repository is written as a Markdown
+link (Process P-9 § 6 (7)).
 -->
 
 # Status
