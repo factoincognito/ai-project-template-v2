@@ -35,7 +35,8 @@
 #   take about 2.5 times as long as ubuntu's: by the times measured in
 #   run 46346403926 (PBI-1.76) the slowest shard is 571 s with 9 and 642 s
 #   with 8, against the 660 s that bootstrap/test.sh allows; the slowest
-#   job of that run, with 9, took about 12 min), split
+#   Windows job of that run, with 9 shards split by the older estimated
+#   times, took about 12 min), split
 #   by the measured time
 #   of each test on that leg (bootstrap/test-durations.txt, PBI-1.22; the
 #   bash 3.2 leg has a column of its own, PBI-1.36; the macos-latest
