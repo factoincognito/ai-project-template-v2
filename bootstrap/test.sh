@@ -518,7 +518,7 @@ test_real_build_ships_the_rules_edition_and_its_entry_point_instead_of_the_old_r
   # Every file or folder the two stubs name is in the output, so neither
   # points to a file that does not ship.
   for f in CLAUDE.md RULES.md; do
-    grep -oE '`[A-Za-z0-9_./-]+(/|\.md|EDITION)`' "$out/$f" | tr -d '`' | LC_ALL=C sort -u >"$WORK/named"
+    grep -oE '`[A-Za-z0-9_./-]+(/|\.md|\.sh|\.ya?ml|EDITION)`' "$out/$f" | tr -d '`' | LC_ALL=C sort -u >"$WORK/named"
     [ -s "$WORK/named" ] || die "$f names no file (the parser is broken)"
     while IFS= read -r p; do
       [ -e "$out/${p%/}" ] || die "$f names $p, which does not ship"
