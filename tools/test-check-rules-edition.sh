@@ -451,6 +451,45 @@ test_template_mode_deleting_the_folder_on_a_pull_request_fails() {
   expect 1 "deletes bootstrap/stubs/rules/"
 }
 
+test_template_mode_a_push_to_main_without_the_folder_says_it_did_not_compare() {
+  # A push to main is not compared with anything (main changes only through
+  # pull requests, which are checked), so a push that deleted the folder
+  # passes; it must not say "no edition taken yet", which it cannot know
+  # (PBI-1.39 N1).
+  local r
+  r="$(tpl_repo)"
+  good "$r/bootstrap/stubs/rules" && commit_all "$r" "edition on main"
+  (cd "$r" && git rm -rq bootstrap/stubs/rules)
+  commit_all "$r" "delete the edition"
+  RC=0
+  OUT="$(cd "$r" && env -u EDITION_BASE GITHUB_EVENT_NAME=push GITHUB_REF_NAME=main \
+    bash "$CHECK" --template bootstrap/stubs/rules 2>&1)" || RC=$?
+  expect 0 "not compared"
+  ! grep -qF "no edition taken yet" <<<"$OUT" || {
+    printf '%s\n' "$OUT" >&2
+    die "a push to main says no edition was taken"
+  }
+}
+
+test_template_mode_a_lookup_that_fails_is_exit_2_not_absent() {
+  # The folder is looked up at the merge base. A lookup that fails (here
+  # git's cat-file and ls-tree, faked) is "could not look": exit 2, never
+  # read as "the folder was not there" (PBI-1.39 N2).
+  local r bin real
+  r="$(tpl_repo)"
+  good "$r/bootstrap/stubs/rules" && commit_all "$r" "edition on main"
+  (cd "$r" && git checkout -q -b feat && git rm -rq bootstrap/stubs/rules)
+  commit_all "$r" "delete the edition"
+  real="$(command -v git)"
+  bin="$WORK/failing-git.$RANDOM"
+  mkdir -p "$bin"
+  printf '#!/bin/sh\ncase "$1" in cat-file | ls-tree) echo "fatal: simulated failure" >&2; exit 128 ;; esac\nexec "%s" "$@"\n' "$real" >"$bin/git"
+  chmod +x "$bin/git"
+  RC=0
+  OUT="$(cd "$r" && env PATH="$bin:$PATH" EDITION_BASE=main bash "$CHECK" --template bootstrap/stubs/rules 2>&1)" || RC=$?
+  expect 2 "could not look"
+}
+
 test_template_mode_folder_added_after_the_base_and_absent_passes() {
   # Absent at HEAD and at the merge base (main moved on, the branch did
   # not take it): nothing was deleted by this change.
