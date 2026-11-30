@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bootstrap-project.sh: sets up a new project from this bootstrapper.
 # Spec: "Turn-key bootstrap script" in
-# https://github.com/factoincognito/ai-project-template-v2/blob/main/docs/BACKLOG.md
+# https://github.com/factoincognito/ai-project-template-v2/blob/main/docs/BACKLOG-DONE.md
 #
 # Built so far: the inputs (options, questions, checks and defaults), the
 # guided checks of this computer (bash, git, gh, npm, the git name and
@@ -2544,7 +2544,9 @@ dotnet_sdk_accepted() {
   case "$patch" in "" | *[!0-9]*) return 2 ;; esac
   # The major and the minor are compared as text: 10.00.100 is not 10.0.100.
   [ "$major" = "$DOTNET_SDK_MAJOR" ] && [ "$minor" = "$DOTNET_SDK_MINOR" ] || return 1
-  # A number of ten digits or more is too large for the number test of `[`.
+  # `[` compares whole numbers up to 9223372036854775807; the cut at nine
+  # digits is a safety margin well below that, not the limit of `[`. A
+  # patch of ten characters or more is accepted without the test.
   [ "${#patch}" -le 9 ] || return 0
   [ "$patch" -ge "$DOTNET_SDK_MIN_PATCH" ]
 }
