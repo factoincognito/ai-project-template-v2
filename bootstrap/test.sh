@@ -3035,6 +3035,28 @@ test_durations_from_logs_reads_the_times_between_result_lines() {
   ! bash "$tool" ubuntu-latest="$d/empty.log" >/dev/null 2>&1 || die "a log with no test results was taken"
 }
 
+test_durations_from_logs_starts_the_first_test_at_the_test_step_not_at_an_earlier_one() {
+  # PBI-1.37 item 4: a step that is not an action and runs before the test
+  # step (the bash 3.2 build on a cache miss, a set-up) is not part of the
+  # first test's time. The test step is the last such step before the first
+  # result line.
+  local d="$WORK/logs-step" tool="$HERE/durations-from-logs.sh"
+  [ -f "$tool" ] || die "no bootstrap/durations-from-logs.sh"
+  mkdir -p "$d"
+  printf '%s\n' '2026-11-04T00:20:00.0000000Z ##[group]Run actions/checkout@v7' \
+    '2026-11-04T00:20:01.0000000Z ##[group]Run bash bootstrap/changed-inputs.sh remove' \
+    '2026-11-04T00:20:02.0000000Z ##[group]Run # build bash 3.2 on a cache miss' \
+    '2026-11-04T00:21:02.0000000Z ##[group]Run actions/cache/save@v6' \
+    '2026-11-04T00:21:03.0000000Z ##[group]Run # The tests start the script with plain bash' \
+    '2026-11-04T00:21:09.0000000Z ok   test_a' '2026-11-04T00:21:12.0000000Z ok   test_b' >"$d/b.log"
+  bash "$tool" ubuntu-bash32="$d/b.log" >"$d/out" 2>"$d/err" || {
+    cat "$d/err" >&2
+    die "the tool failed"
+  }
+  printf '%s\n' 'test ubuntu-latest macos-latest windows-latest ubuntu-bash32' 'test_a 0 0 0 6.0' 'test_b 0 0 0 3.0' >"$d/want"
+  diff "$d/want" "$d/out" >&2 || die "the first test was timed from an earlier step (want, then got)"
+}
+
 test_durations_file_has_a_time_for_every_test_on_every_os() {
   # PBI-1.25: a test with no time (or a 0) is weighed at the median, which
   # unbalances the shards. Every test of the harness has a measured time
