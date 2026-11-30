@@ -19,6 +19,7 @@
 # Blank lines and lines starting with # are ignored.
 CHANGELOG.md
 STATUS.md
+docs/BACKLOG-DONE.md
 docs/BACKLOG.md
 docs/NEWCOMER_PRECHECK.md
 docs/NEXT_SESSION.md
