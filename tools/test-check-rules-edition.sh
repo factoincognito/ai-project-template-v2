@@ -571,6 +571,29 @@ test_template_mode_unknown_base_cannot_run() {
   expect 2 "base 'nope' not found"
 }
 
+test_template_mode_a_pull_request_without_its_base_branch_cannot_run() {
+  # PBI-1.39 (#357 note): the event says pull_request but GITHUB_BASE_REF is
+  # not set: nothing to compare with, so exit 2, not a guess.
+  local r
+  r="$(tpl_repo)"
+  RC=0
+  OUT="$(cd "$r" && env -u EDITION_BASE -u GITHUB_BASE_REF GITHUB_EVENT_NAME=pull_request \
+    bash "$CHECK" --template bootstrap/stubs/rules 2>&1)" || RC=$?
+  expect 2 "pull_request event without GITHUB_BASE_REF"
+}
+
+test_template_mode_a_base_without_common_history_cannot_run() {
+  # PBI-1.39 (#357 note): a base that has no common history with HEAD makes
+  # git diff fail: exit 2 and git's own message, not a pass.
+  local r
+  r="$(tpl_repo)"
+  (cd "$r" && git checkout -q --orphan unrelated && git rm -rqf . &&
+    printf 'x\n' >other.txt && git add -A && git commit -q -m unrelated)
+  RC=0
+  OUT="$(cd "$r" && EDITION_BASE=main bash "$CHECK" --template bootstrap/stubs/rules 2>&1)" || RC=$?
+  expect 2 "git diff against 'main' failed"
+}
+
 test_template_mode_shallow_checkout_cannot_run() {
   local r s
   r="$(tpl_repo)"
