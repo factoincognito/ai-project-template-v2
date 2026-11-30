@@ -466,6 +466,9 @@ test_help_prints_usage_and_exits_0() {
       die "help does not say to run it before the Test-exempt change is merged"
     }
   grep -qF 'CHANGELOG' "$d/out" || die "help does not say the pack and licence are read from CHANGELOG.md"
+  # PBI-1.40: one check runs a script of the copy, so "only reads" needs
+  # that said (the script itself reads files only).
+  grep -qF 'check-rules-edition.sh' "$d/out" || die "help does not say it runs the project's own check-rules-edition.sh"
   [ ! -s "$d/gh.log" ] && [ ! -s "$d/git.log" ] || die "--help called gh or git"
 }
 
@@ -1512,6 +1515,22 @@ test_rules_edition_without_the_projects_check_script_fails() {
   reason_of "$d" rules-edition | grep -F check-rules-edition.sh >/dev/null || {
     cat "$d/out" >&2
     die "the reason does not name the script"
+  }
+}
+
+test_rules_edition_script_that_cannot_run_fails_with_its_exit_code() {
+  # PBI-1.40 (#367 N3): the project's script stops with exit code 2 (it
+  # could not run, which it never reports as a pass): the check fails and
+  # says the exit code.
+  local d
+  d="$(tmpdir)"
+  finished "$d" node mit
+  change_setup "$d" 'printf "%s\n" "#!/usr/bin/env bash" "echo cannot run >&2" "exit 2" >.github/scripts/check-rules-edition.sh'
+  run_check "$d"
+  expect_only_fail "$d" rules-edition
+  reason_of "$d" rules-edition | grep -F 'exit code 2' >/dev/null || {
+    cat "$d/out" >&2
+    die "the reason does not give the exit code 2"
   }
 }
 
