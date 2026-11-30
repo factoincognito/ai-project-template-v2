@@ -3788,21 +3788,26 @@ CURL
 # <dir>/out/bash32 with the fakes first on PATH. hash-mode is "fake" (a
 # fake sha256sum and shasum, first on PATH, report the pinned hash for the
 # download, so the fake tarball passes the script's own check) or
-# "pinned" (the real hashers: the fake tarball is not the pinned file).
+# "pinned" (the real hashers: the fake tarball is not the pinned file) or
+# "failing" (fake hashers that fail with a message of their own).
 # The script has no way to be told another hash (PBI-1.36), so the tests
 # fake the hasher, as they fake curl. Sets rc and out.
 b32_run() {
   local d="$1" mode="$2" h
   shift 2
   set +e
-  if [ "$mode" = fake ]; then
+  if [ "$mode" = fake ] || [ "$mode" = failing ]; then
     mkdir -p "$d/fakehash"
     for h in sha256sum shasum; do
-      # Prints "<pinned hash>  <last argument>", as both tools do.
-      printf '#!/bin/sh
+      if [ "$mode" = failing ]; then
+        printf '#!/bin/sh\necho "%s: the hasher itself failed" >&2\nexit 1\n' "$h" >"$d/fakehash/$h"
+      else
+        # Prints "<pinned hash>  <last argument>", as both tools do.
+        printf '#!/bin/sh
 for a in "$@"; do f="$a"; done
 printf "%%s  %%s\\n" "%s" "$f"
 ' "$BASH32_SHA256_PINNED" >"$d/fakehash/$h"
+      fi
       chmod +x "$d/fakehash/$h"
     done
     out="$(cd "$d" && env PATH="$d/fakehash:$d/fake:$PATH" FAKE_TARBALL="$d/fake.tar.gz" FAKE_CURL_LOG="$d/curl.log" \
@@ -3922,6 +3927,25 @@ test_bash32_script_takes_no_hash_from_the_environment() {
     [ -f "$f" ] || die "no $f"
     ! grep -nF 'BASH32_SHA256' "$f" >&2 || die "$f names BASH32_SHA256"
   done
+}
+
+test_bash32_script_says_which_hasher_failed() {
+  # PBI-1.37 (#349 N3): a hasher that fails stops the script with an
+  # ::error:: line that names it, like every other failure, not silently.
+  local d="$WORK/b32.hasher" out rc err
+  [ -f "$BASH32" ] || die "no bootstrap/bash32.sh"
+  b32_fixture "$d" 3.2.57
+  b32_run "$d" failing FAKE_CURL_FAIL=
+  [ "$rc" -eq 1 ] || {
+    printf '%s\n' "$out" >&2
+    die "exit $rc with a failing hasher, not 1"
+  }
+  err="$(grep -F '::error::' <<<"$out" || true)"
+  grep -qE 'sha256sum|shasum' <<<"$err" || {
+    printf '%s\n' "$out" >&2
+    die "no ::error:: line naming the hasher"
+  }
+  [ ! -e "$d/out/bash32/bash" ] || die "a bash was left in the folder"
 }
 
 test_bash32_script_fails_when_the_built_bash_is_not_3_2() {
