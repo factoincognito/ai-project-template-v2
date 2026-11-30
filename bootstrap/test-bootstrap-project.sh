@@ -12830,6 +12830,25 @@ web|yes|none|A |package-lock.json|yes
 web|yes|none|A |LICENSE|no
 react-native||mit|A |app.json|yes
 react-native||mit|A |package-lock.json|yes
+csharp||mit|A |global.json|yes
+csharp||mit|A |Directory.Build.props|yes
+csharp||mit|A |Directory.Packages.props|yes
+csharp||mit|A |Project.slnx|yes
+csharp||mit|A |.editorconfig|yes
+csharp||mit|A |src/Example/Greeter.cs|yes
+csharp||mit|A |src/Example.App/Program.cs|yes
+csharp||mit|A |tests/Example.Tests/GreeterTests.cs|yes
+csharp||mit|A |src/Other/Other.cs|no
+csharp||mit|A |tests/Other.cs|no
+csharp||mit|A |package-lock.json|no
+csharp||mit|A |pyproject.toml|no
+csharp||mit|M |.gitignore|yes
+csharp||mit|M |.github/workflows/ci.yml|yes
+csharp||mit|M |global.json|no
+csharp||mit|M |Project.slnx|no
+csharp||mit|D |languages/csharp/global.json|yes
+csharp||mit|D |languages/csharp/starter/src/Example/Greeter.cs|yes
+csharp||mit|D |languages/csharp/code-standards.md|no
 python||mit|MM|README.md|no
 python||mit|AM|pyproject.toml|no
 python||mit|R |README.md|no
