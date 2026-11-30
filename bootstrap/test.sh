@@ -2038,6 +2038,78 @@ test_harness_work_cleanup_keeps_the_build_copies_only_when_asked() {
   [ ! -e "$WORK/plain" ] || die "without the setting, the work folder was left"
 }
 
+# harness_clean_work <suite file> <dir> [VALUE]: runs the clean_work that
+# <suite file> (in bootstrap/) defines, on <dir>, with
+# BOOTSTRAP_TEST_KEEP_COPIES set to VALUE, or unset when no VALUE is given
+# (an empty VALUE sets it to the empty text).
+harness_clean_work() {
+  local file="$1" dir="$2" fn
+  fn="$(sed -n '/^clean_work() {$/,/^}$/p' "$HERE/$file")"
+  [ -n "$fn" ] || die "$file has no clean_work"
+  shift 2
+  (
+    unset BOOTSTRAP_TEST_KEEP_COPIES
+    if [ "$#" -gt 0 ]; then
+      BOOTSTRAP_TEST_KEEP_COPIES="$1"
+      export BOOTSTRAP_TEST_KEEP_COPIES
+    fi
+    eval "$fn"
+    clean_work "$dir"
+  )
+}
+
+# work_fixture <dir> <copy name>: a work folder like the ones a harness's
+# tests leave: two fixtures with a copy of the script, other files, a
+# read-only file and empty folders.
+work_fixture() {
+  local d="$1" copy="$2"
+  mkdir -p "$d/fx a/bootstrap" "$d/fx b/bootstrap" "$d/out/stubs" "$d/empty/deeper"
+  printf 'copy\n' >"$d/fx a/bootstrap/$copy"
+  printf 'copy\n' >"$d/fx b/bootstrap/$copy"
+  printf 'x\n' >"$d/fx a/bootstrap/other.sh"
+  printf 'x\n' >"$d/out/read-only"
+  chmod a-w "$d/out/read-only"
+}
+
+test_setup_harness_work_cleanup_keeps_the_setup_script_copies_only_when_asked() {
+  # The exit trap of bootstrap/test-bootstrap-project.sh (PBI-1.41
+  # follow-up (7)): with the setting it leaves the copies of the setup
+  # script and deletes every other file and every folder left empty;
+  # without it, the work folder goes.
+  local d="$WORK/setup-harness"
+  grep -qxF "trap 'clean_work \"\$WORK\"' EXIT" "$HERE/test-bootstrap-project.sh" ||
+    die "the exit trap of the setup harness does not run clean_work on WORK"
+  work_fixture "$d/keep" bootstrap-project.sh
+  work_fixture "$d/plain" bootstrap-project.sh
+  harness_clean_work test-bootstrap-project.sh "$d/keep" 1 || die "clean_work failed with the setting"
+  (cd "$d/keep" && find . ! -type d | LC_ALL=C sort) >"$d/left"
+  printf '%s\n' "./fx a/bootstrap/bootstrap-project.sh" "./fx b/bootstrap/bootstrap-project.sh" | diff - "$d/left" >&2 ||
+    die "with the setting, not exactly the copies of the setup script were left (want, then got)"
+  [ ! -e "$d/keep/empty" ] && [ ! -e "$d/keep/out" ] || die "with the setting, folders with no copy in them were left"
+  harness_clean_work test-bootstrap-project.sh "$d/plain" || die "clean_work failed without the setting"
+  [ ! -e "$d/plain" ] || die "without the setting, the work folder was left"
+}
+
+test_harness_work_cleanup_deletes_the_work_folder_for_any_value_but_1() {
+  # PBI-1.41 follow-up (8), for both harnesses: only the value 1 keeps the
+  # copies. A set but empty value, 0, 2, a longer number, words, and a 1
+  # with a space before or after it all delete the work folder.
+  local file copy v d n=0
+  for file in test.sh test-bootstrap-project.sh; do
+    case "$file" in
+      test.sh) copy=build.sh ;;
+      *) copy=bootstrap-project.sh ;;
+    esac
+    for v in "" 0 2 11 yes true " 1" "1 "; do
+      n=$((n + 1))
+      d="$WORK/any-value.$n"
+      work_fixture "$d" "$copy"
+      harness_clean_work "$file" "$d" "$v" || die "$file: clean_work failed with the value '$v'"
+      [ ! -e "$d" ] || die "$file: with the value '$v', the work folder was left"
+    done
+  done
+}
+
 # ---------- line coverage of the template's scripts (PBI-1.41 c2) ----------
 # bootstrap/coverage.sh: install (bashcov and simplecov, pinned), run (a
 # suite under bashcov, its result mapped onto the counted scripts) and gate
