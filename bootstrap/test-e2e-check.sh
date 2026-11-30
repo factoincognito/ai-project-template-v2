@@ -1383,6 +1383,10 @@ test_csharp_section_or_link_left_in_another_pack_fails() {
   change_setup "$d" 'printf "%s\n" "See \`languages/csharp/code-standards.md\`." >>docs/DEV_INFRASTRUCTURE.md'
   run_check "$d"
   expect_only_fail "$d" pack-links
+  reason_of "$d" pack-links | grep -F 'csharp' >/dev/null || {
+    cat "$d/out" >&2
+    die "the reason of the link does not name csharp"
+  }
 }
 
 test_licence_not_as_chosen_fails() {
