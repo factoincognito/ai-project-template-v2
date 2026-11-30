@@ -3068,7 +3068,12 @@ test_workflow_shard_counts_keep_every_legs_slowest_shard_short() {
   local leg n i tot worst legs
   legs="$(wf_legs)"
   [ -n "$legs" ] || die "no matrix legs"
+  # Every leg the workflow has, so a leg added later is held to the limit
+  # too (PBI-1.37), and the three the test relies on are there.
   for leg in ubuntu-latest ubuntu-bash32 windows-latest; do
+    printf '%s\n' "$legs" | awk -v leg="$leg" '$1 == leg { f = 1 } END { exit !f }' || die "$leg has no leg"
+  done
+  for leg in $(printf '%s\n' "$legs" | awk '{ print $1 }' | LC_ALL=C sort -u); do
     n="$(printf '%s\n' "$legs" | awk -v leg="$leg" '$1 == leg { print $4; exit }')"
     [ -n "$n" ] || die "$leg has no leg"
     # A leg is weighed by its own column.
@@ -3676,6 +3681,9 @@ test_workflow_main_saves_the_bash32_cache_under_the_key_the_shards_restore() {
     die "bash32-cache.yml does not build with bootstrap/bash32.sh into RUNNER_TEMP/bash32"
   # The pinned hash in the key is the one the script checks.
   grep -qF "$BASH32_SHA256_PINNED" "$BASH32" || die "bash32.sh does not pin $BASH32_SHA256_PINNED"
+  # As a plain assignment, so that it cannot be overridden under any
+  # variable name (PBI-1.37; PBI-1.36 forbids any replacement of the hash).
+  grep -qxF "SHA256=$BASH32_SHA256_PINNED" "$BASH32" || die "bash32.sh does not hold the line SHA256=$BASH32_SHA256_PINNED"
 }
 
 test_workflow_bash32_key_comes_from_an_image_step_not_the_env_context() {
