@@ -52,6 +52,11 @@
 # Unit tests load the script with `source`: the script runs its main
 # part only when it is executed, not when it is sourced, so a test can
 # call one function at a time. Each test runs in its own subshell.
+#
+# SC2030 and SC2031 (a variable changed in a subshell is lost after it) are
+# off for this file: each test sets the variables and stubs it needs inside
+# ( ... ), so that none of them leaks into the next test.
+# shellcheck disable=SC2030,SC2031
 set -euo pipefail
 
 # The shard setting, read before anything else so a bad one fails fast.
