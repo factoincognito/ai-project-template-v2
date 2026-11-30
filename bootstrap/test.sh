@@ -3917,6 +3917,9 @@ test_bash32_script_takes_no_hash_from_the_environment() {
   [ ! -e "$d/out/bash32/bash" ] || die "a bash was left in the folder"
   [ ! -e "$d/configure.log" ] || die "the refused file was built"
   for f in "$BASH32" "$BWF" "$CACHEWF"; do
+    # A missing file is an error of grep, which the ! below would take for
+    # "does not name it" (PBI-1.37, #349 N4).
+    [ -f "$f" ] || die "no $f"
     ! grep -nF 'BASH32_SHA256' "$f" >&2 || die "$f names BASH32_SHA256"
   done
 }
