@@ -159,11 +159,24 @@ if [ "$TEMPLATE" = true ]; then
   check_change "$DIR"
   if [ ! -e "$DIR" ]; then
     # Once an edition is taken, the folder is replaced whole, never removed.
-    if [ -n "$MERGE_BASE" ] && git cat-file -e "$MERGE_BASE:$DIR" 2>/dev/null; then
-      problem "this change deletes $DIR/: once an edition is taken, the folder is replaced by a newer edition, never removed"
+    # No merge base: a push to main, which is not compared with anything.
+    if [ -n "$MERGE_BASE" ]; then
+      # Not there at the merge base is an empty listing; a failed lookup is
+      # not "not there".
+      at_base="$(git ls-tree --name-only "$MERGE_BASE" -- "$DIR" 2>"$WORK/err")" || {
+        cat "$WORK/err"
+        die2 "could not look for $DIR/ at the merge base"
+      }
+      if [ -n "$at_base" ]; then
+        problem "this change deletes $DIR/: once an edition is taken, the folder is replaced by a newer edition, never removed"
+      fi
     fi
     if [ "$PROBLEMS" -gt 0 ]; then exit 1; fi
-    echo "$NAME: no $DIR/: no edition taken yet, nothing to check"
+    if [ -z "$MERGE_BASE" ]; then
+      echo "$NAME: no $DIR/: nothing to check (a push to main is not compared with its parent, so whether an edition was taken before is not known)"
+    else
+      echo "$NAME: no $DIR/: no edition taken yet, nothing to check"
+    fi
     exit 0
   fi
 fi

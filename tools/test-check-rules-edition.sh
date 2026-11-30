@@ -451,6 +451,63 @@ test_template_mode_deleting_the_folder_on_a_pull_request_fails() {
   expect 1 "deletes bootstrap/stubs/rules/"
 }
 
+test_template_mode_a_push_to_main_without_the_folder_says_it_did_not_compare() {
+  # A push to main is not compared with anything (main changes only through
+  # pull requests, which are checked), so a push that deleted the folder
+  # passes; it must not say "no edition taken yet", which it cannot know
+  # (PBI-1.39 N1).
+  local r
+  r="$(tpl_repo)"
+  good "$r/bootstrap/stubs/rules" && commit_all "$r" "edition on main"
+  (cd "$r" && git rm -rq bootstrap/stubs/rules)
+  commit_all "$r" "delete the edition"
+  RC=0
+  OUT="$(cd "$r" && env -u EDITION_BASE GITHUB_EVENT_NAME=push GITHUB_REF_NAME=main \
+    bash "$CHECK" --template bootstrap/stubs/rules 2>&1)" || RC=$?
+  expect 0 "not compared"
+  ! grep -qF "no edition taken yet" <<<"$OUT" || {
+    printf '%s\n' "$OUT" >&2
+    die "a push to main says no edition was taken"
+  }
+}
+
+test_template_mode_a_lookup_that_fails_is_exit_2_not_absent() {
+  # The folder is looked up at the merge base. A lookup that fails (here
+  # git's cat-file and ls-tree, faked) is "could not look": exit 2, never
+  # read as "the folder was not there" (PBI-1.39 N2).
+  local r bin real
+  r="$(tpl_repo)"
+  good "$r/bootstrap/stubs/rules" && commit_all "$r" "edition on main"
+  (cd "$r" && git checkout -q -b feat && git rm -rq bootstrap/stubs/rules)
+  commit_all "$r" "delete the edition"
+  real="$(command -v git)"
+  bin="$(mktemp -d "$WORK/failing-git.XXXXXX")"
+  printf '#!/bin/sh\ncase "$1" in cat-file | ls-tree) echo "fatal: simulated failure" >&2; exit 128 ;; esac\nexec "%s" "$@"\n' "$real" >"$bin/git"
+  chmod +x "$bin/git"
+  RC=0
+  OUT="$(cd "$r" && env PATH="$bin:$PATH" EDITION_BASE=main bash "$CHECK" --template bootstrap/stubs/rules 2>&1)" || RC=$?
+  expect 2 "could not look"
+}
+
+test_template_mode_a_merge_base_that_cannot_be_found_is_exit_2() {
+  # `git diff base...HEAD` is run before the merge base is looked up, so a
+  # real repository without common history stops there; the guard after
+  # `git merge-base` is reached when only merge-base fails (faked here):
+  # exit 2 and its message, not the exit 1 of "the edition is wrong".
+  local r bin real
+  r="$(tpl_repo)"
+  good "$r/bootstrap/stubs/rules" && commit_all "$r" "edition on main"
+  (cd "$r" && git checkout -q -b feat && git rm -rq bootstrap/stubs/rules)
+  commit_all "$r" "delete the edition"
+  real="$(command -v git)"
+  bin="$(mktemp -d "$WORK/failing-merge-base.XXXXXX")"
+  printf '#!/bin/sh\ncase "$1" in merge-base) echo "fatal: simulated failure" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$real" >"$bin/git"
+  chmod +x "$bin/git"
+  RC=0
+  OUT="$(cd "$r" && env PATH="$bin:$PATH" EDITION_BASE=main bash "$CHECK" --template bootstrap/stubs/rules 2>&1)" || RC=$?
+  expect 2 "no merge base of"
+}
+
 test_template_mode_folder_added_after_the_base_and_absent_passes() {
   # Absent at HEAD and at the merge base (main moved on, the branch did
   # not take it): nothing was deleted by this change.
@@ -530,6 +587,29 @@ test_template_mode_unknown_base_cannot_run() {
   RC=0
   OUT="$(cd "$r" && EDITION_BASE=nope bash "$CHECK" --template bootstrap/stubs/rules 2>&1)" || RC=$?
   expect 2 "base 'nope' not found"
+}
+
+test_template_mode_a_pull_request_without_its_base_branch_cannot_run() {
+  # PBI-1.39 (#357 note): the event says pull_request but GITHUB_BASE_REF is
+  # not set: nothing to compare with, so exit 2, not a guess.
+  local r
+  r="$(tpl_repo)"
+  RC=0
+  OUT="$(cd "$r" && env -u EDITION_BASE -u GITHUB_BASE_REF GITHUB_EVENT_NAME=pull_request \
+    bash "$CHECK" --template bootstrap/stubs/rules 2>&1)" || RC=$?
+  expect 2 "pull_request event without GITHUB_BASE_REF"
+}
+
+test_template_mode_a_base_without_common_history_cannot_run() {
+  # PBI-1.39 (#357 note): a base that has no common history with HEAD makes
+  # git diff fail: exit 2 and git's own message, not a pass.
+  local r
+  r="$(tpl_repo)"
+  (cd "$r" && git checkout -q --orphan unrelated && git rm -rqf . &&
+    printf 'x\n' >other.txt && git add -A && git commit -q -m unrelated)
+  RC=0
+  OUT="$(cd "$r" && EDITION_BASE=main bash "$CHECK" --template bootstrap/stubs/rules 2>&1)" || RC=$?
+  expect 2 "git diff against 'main' failed"
 }
 
 test_template_mode_shallow_checkout_cannot_run() {
