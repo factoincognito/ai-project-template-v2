@@ -3684,6 +3684,9 @@ test_workflow_main_saves_the_bash32_cache_under_the_key_the_shards_restore() {
   # As a plain assignment, so that it cannot be overridden under any
   # variable name (PBI-1.37; PBI-1.36 forbids any replacement of the hash).
   grep -qxF "SHA256=$BASH32_SHA256_PINNED" "$BASH32" || die "bash32.sh does not hold the line SHA256=$BASH32_SHA256_PINNED"
+  # And only once: a later assignment from another variable would
+  # override the pin while the literal line stays.
+  [ "$(grep -c '^SHA256=' "$BASH32")" = 1 ] || die "bash32.sh assigns SHA256 more than once"
 }
 
 test_workflow_bash32_key_comes_from_an_image_step_not_the_env_context() {
@@ -3941,10 +3944,13 @@ test_bash32_script_says_which_hasher_failed() {
     die "exit $rc with a failing hasher, not 1"
   }
   err="$(grep -F '::error::' <<<"$out" || true)"
-  grep -qE 'sha256sum|shasum' <<<"$err" || {
+  # Both fakes fail and sha256sum is the one the script uses where it
+  # exists, so the line must name sha256sum, and not shasum.
+  grep -qE '^::error::sha256sum failed on the downloaded' <<<"$err" || {
     printf '%s\n' "$out" >&2
-    die "no ::error:: line naming the hasher"
+    die "no ::error:: line saying that sha256sum failed"
   }
+  ! grep -qF 'shasum failed' <<<"$err" || die "the ::error:: line names shasum, which was not the hasher in use"
   [ ! -e "$d/out/bash32/bash" ] || die "a bash was left in the folder"
 }
 
