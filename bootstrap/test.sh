@@ -2665,6 +2665,116 @@ test_coverage_install_checks_ruby_and_the_gems_before_installing() {
   [ ! -e "$d/inst2/bin/bashcov" ] || die "bashcov was installed without a Ruby 3.3"
 }
 
+# cov_install_fakes <dir>: fakes for the whole of coverage.sh install: a
+# sha256sum that accepts every file, a curl that writes a file in place of
+# each gem, a ruby (on PATH, new enough) that answers the version check,
+# says what bashcov and simplecov report (FAKE_BASHCOV_SAYS and
+# FAKE_SIMPLECOV_SAYS, the pinned version when unset) and otherwise
+# stops, and a gem next to it that logs its arguments and GEM_HOME.
+cov_install_fakes() {
+  local d="$1"
+  mkdir -p "$d/bin"
+  printf '%s\n' '#!/usr/bin/env bash' '[ "$1" = -c ] && { cat >/dev/null; exit 0; }' 'exit 64' >"$d/bin/sha256sum"
+  printf '%s\n' '#!/usr/bin/env bash' 'while [ $# -gt 1 ]; do [ "$1" = -o ] && { echo "not the gem" >"$2"; }; shift; done' >"$d/bin/curl"
+  # The fake ruby answers a version question only when it is asked with
+  # the install folder's own gem home and path (and, for bashcov, with
+  # the bashcov of that gem home): a wrapper or a check that points
+  # elsewhere gets no answer.
+  printf '%s\n' '#!/usr/bin/env bash' "GEMS=$d/inst/gems" "BV=$(sed -n 's/^BASHCOV_VERSION=//p' "$COVERAGE")" >"$d/bin/ruby"
+  cat >>"$d/bin/ruby" <<'RUBY'
+at_home() { [ "$GEM_HOME" = "$GEMS" ] && [ "$GEM_PATH" = "$GEMS" ]; }
+case "$1" in
+  -e)
+    case "$2" in
+      *RUBY_VERSION*) exit 0 ;;
+      *SimpleCov::VERSION*)
+        at_home || { echo "fake ruby: not the install's gem home: $GEM_HOME $GEM_PATH" >&2; exit 65; }
+        v="$(printf '%s' "$2" | sed -n "s/.*'= \([0-9.]*\)'.*/\1/p")"
+        printf '%s' "${FAKE_SIMPLECOV_SAYS:-$v}"
+        exit 0
+        ;;
+    esac
+    ;;
+  "$GEMS"/bin/bashcov)
+    if [ "$2" = --version ] && at_home; then
+      echo "bashcov ${FAKE_BASHCOV_SAYS:-$BV}"
+      exit 0
+    fi
+    ;;
+esac
+echo "fake ruby: $*" >&2
+exit 64
+RUBY
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "GEM_HOME=$GEM_HOME GEM_PATH=$GEM_PATH $*" >>"${0%/gem}/gem.log"' >"$d/bin/gem"
+  chmod +x "$d/bin/sha256sum" "$d/bin/curl" "$d/bin/ruby" "$d/bin/gem"
+}
+
+test_coverage_install_installs_bashcov_with_the_pinned_gems_and_checks_what_it_installed() {
+  # The whole of install, with fakes (no network): both gems are
+  # downloaded and installed from the files, offline and with nothing
+  # else, into the folder's own gems; bin/bashcov starts the installed
+  # one with that gem home; what the two report is checked against the
+  # pinned versions.
+  local d="$WORK/inst.ok" rc=0 bv sv
+  bv="$(sed -n 's/^BASHCOV_VERSION=//p' "$COVERAGE")"
+  sv="$(sed -n 's/^SIMPLECOV_VERSION=//p' "$COVERAGE")"
+  cov_install_fakes "$d"
+  PATH="$d/bin:$PATH" bash "$COVERAGE" install "$d/inst" >"$d/out" 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || {
+    cat "$d/out" >&2
+    die "install failed (exit $rc)"
+  }
+  grep -qxF "Installed bashcov $bv with simplecov $sv: $d/inst/bin/bashcov" "$d/out" || {
+    cat "$d/out" >&2
+    die "install did not say what it installed"
+  }
+  grep -qxF "GEM_HOME=$d/inst/gems GEM_PATH=$d/inst/gems install --local --no-document --ignore-dependencies $d/inst/download/simplecov-$sv.gem $d/inst/download/bashcov-$bv.gem" "$d/bin/gem.log" || {
+    cat "$d/bin/gem.log" >&2
+    die "the gems were not installed offline from the downloaded files, into the folder's gems"
+  }
+  [ -x "$d/inst/bin/bashcov" ] || die "no executable bin/bashcov"
+  [ "$("$d/inst/bin/bashcov" --version)" = "bashcov $bv" ] || die "bin/bashcov does not start the installed bashcov"
+}
+
+test_coverage_install_stops_when_what_it_installed_is_not_the_pinned_version() {
+  local d="$WORK/inst.ver" rc=0 bv sv
+  bv="$(sed -n 's/^BASHCOV_VERSION=//p' "$COVERAGE")"
+  sv="$(sed -n 's/^SIMPLECOV_VERSION=//p' "$COVERAGE")"
+  cov_install_fakes "$d"
+  PATH="$d/bin:$PATH" FAKE_BASHCOV_SAYS=0.0.1 bash "$COVERAGE" install "$d/inst" >"$d/out" 2>&1 || rc=$?
+  { [ "$rc" -eq 1 ] && grep -qF "installed bashcov says 'bashcov 0.0.1', not bashcov $bv" "$d/out"; } || {
+    cat "$d/out" >&2
+    die "a bashcov of another version did not stop install (exit $rc)"
+  }
+  rc=0
+  rm -rf "$d/inst"
+  PATH="$d/bin:$PATH" FAKE_SIMPLECOV_SAYS=0.0.1 bash "$COVERAGE" install "$d/inst" >"$d/out" 2>&1 || rc=$?
+  { [ "$rc" -eq 1 ] && grep -qF "installed simplecov says '0.0.1', not $sv" "$d/out"; } || {
+    cat "$d/out" >&2
+    die "a simplecov of another version did not stop install (exit $rc)"
+  }
+}
+
+test_coverage_install_checks_a_download_with_shasum_where_there_is_no_sha256sum() {
+  # sha256_ok, the function of coverage.sh itself: sha256sum -c where it
+  # exists, shasum -a 256 -c where it does not (macOS). Run on a PATH of a
+  # fake shasum alone, so that sha256sum cannot be found.
+  local d="$WORK/shasum" fn rc
+  fn="$(sed -n '/^sha256_ok() {$/,/^}$/p' "$COVERAGE")"
+  [ -n "$fn" ] || die "coverage.sh has no sha256_ok"
+  mkdir -p "$d/only"
+  printf '%s\n' '#!/bin/sh' 'echo "$*" >"${0%/shasum}/args"' 'read -r line; echo "$line" >"${0%/shasum}/stdin"' 'exit "${FAKE_SHASUM_RC:-0}"' >"$d/only/shasum"
+  chmod +x "$d/only/shasum"
+  rc=0
+  PATH="$d/only" "$BASH" -c "$fn"$'\n''sha256_ok abc123 some/file' || rc=$?
+  [ "$rc" -eq 0 ] || die "sha256_ok failed with a shasum that accepts (exit $rc)"
+  [ "$(cat "$d/only/args")" = "-a 256 -c -" ] || die "shasum was not called as -a 256 -c -: $(cat "$d/only/args")"
+  [ "$(cat "$d/only/stdin")" = "abc123  some/file" ] || die "shasum was not given '<hash>  <file>': $(cat "$d/only/stdin")"
+  rc=0
+  PATH="$d/only" FAKE_SHASUM_RC=1 "$BASH" -c "$fn"$'\n''sha256_ok abc123 some/file' || rc=$?
+  [ "$rc" -ne 0 ] || die "sha256_ok passed a file that shasum refused"
+}
+
 test_coverage_install_takes_the_first_ruby_without_a_broken_pipe() {
   # The first Ruby new enough ends the search; the candidates listed
   # after it must not make the search fail. Seen in CI (run 42354797208,
