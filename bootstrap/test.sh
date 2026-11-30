@@ -2577,22 +2577,28 @@ cov_install_fakes() {
   mkdir -p "$d/bin"
   printf '%s\n' '#!/usr/bin/env bash' '[ "$1" = -c ] && { cat >/dev/null; exit 0; }' 'exit 64' >"$d/bin/sha256sum"
   printf '%s\n' '#!/usr/bin/env bash' 'while [ $# -gt 1 ]; do [ "$1" = -o ] && { echo "not the gem" >"$2"; }; shift; done' >"$d/bin/curl"
-  cat >"$d/bin/ruby" <<'RUBY'
-#!/usr/bin/env bash
+  # The fake ruby answers a version question only when it is asked with
+  # the install folder's own gem home and path (and, for bashcov, with
+  # the bashcov of that gem home): a wrapper or a check that points
+  # elsewhere gets no answer.
+  printf '%s\n' '#!/usr/bin/env bash' "GEMS=$d/inst/gems" "BV=$(sed -n 's/^BASHCOV_VERSION=//p' "$COVERAGE")" >"$d/bin/ruby"
+  cat >>"$d/bin/ruby" <<'RUBY'
+at_home() { [ "$GEM_HOME" = "$GEMS" ] && [ "$GEM_PATH" = "$GEMS" ]; }
 case "$1" in
   -e)
     case "$2" in
       *RUBY_VERSION*) exit 0 ;;
       *SimpleCov::VERSION*)
+        at_home || { echo "fake ruby: not the install's gem home: $GEM_HOME $GEM_PATH" >&2; exit 65; }
         v="$(printf '%s' "$2" | sed -n "s/.*'= \([0-9.]*\)'.*/\1/p")"
         printf '%s' "${FAKE_SIMPLECOV_SAYS:-$v}"
         exit 0
         ;;
     esac
     ;;
-  */bin/bashcov)
-    if [ "$2" = --version ]; then
-      echo "bashcov ${FAKE_BASHCOV_SAYS:-4.0.2}"
+  "$GEMS"/bin/bashcov)
+    if [ "$2" = --version ] && at_home; then
+      echo "bashcov ${FAKE_BASHCOV_SAYS:-$BV}"
       exit 0
     fi
     ;;
@@ -2632,16 +2638,19 @@ test_coverage_install_installs_bashcov_with_the_pinned_gems_and_checks_what_it_i
 }
 
 test_coverage_install_stops_when_what_it_installed_is_not_the_pinned_version() {
-  local d="$WORK/inst.ver" rc=0
+  local d="$WORK/inst.ver" rc=0 bv sv
+  bv="$(sed -n 's/^BASHCOV_VERSION=//p' "$COVERAGE")"
+  sv="$(sed -n 's/^SIMPLECOV_VERSION=//p' "$COVERAGE")"
   cov_install_fakes "$d"
-  PATH="$d/bin:$PATH" FAKE_BASHCOV_SAYS=4.0.1 bash "$COVERAGE" install "$d/inst" >"$d/out" 2>&1 || rc=$?
-  { [ "$rc" -eq 1 ] && grep -qF "installed bashcov says 'bashcov 4.0.1', not bashcov 4.0.2" "$d/out"; } || {
+  PATH="$d/bin:$PATH" FAKE_BASHCOV_SAYS=0.0.1 bash "$COVERAGE" install "$d/inst" >"$d/out" 2>&1 || rc=$?
+  { [ "$rc" -eq 1 ] && grep -qF "installed bashcov says 'bashcov 0.0.1', not bashcov $bv" "$d/out"; } || {
     cat "$d/out" >&2
     die "a bashcov of another version did not stop install (exit $rc)"
   }
   rc=0
-  PATH="$d/bin:$PATH" FAKE_SIMPLECOV_SAYS=1.3.1 bash "$COVERAGE" install "$d/inst2" >"$d/out" 2>&1 || rc=$?
-  { [ "$rc" -eq 1 ] && grep -qF "installed simplecov says '1.3.1', not 1.3.2" "$d/out"; } || {
+  rm -rf "$d/inst"
+  PATH="$d/bin:$PATH" FAKE_SIMPLECOV_SAYS=0.0.1 bash "$COVERAGE" install "$d/inst" >"$d/out" 2>&1 || rc=$?
+  { [ "$rc" -eq 1 ] && grep -qF "installed simplecov says '0.0.1', not $sv" "$d/out"; } || {
     cat "$d/out" >&2
     die "a simplecov of another version did not stop install (exit $rc)"
   }
