@@ -1708,6 +1708,7 @@ test_workflow_changes_job_answers_true_unless_only_unread_files_changed() {
     [ -z "${4:-}" ] || printf '%s\n' '#!/usr/bin/env bash' 'exit 3' >"$d/bootstrap/changed-inputs.sh"
     printf 'x\n' >"$d/README.md"
     printf 'x\n' >"$d/docs/BACKLOG.md"
+    printf 'x\n' >"$d/docs/BACKLOG-DONE.md"
     git -C "$d" add -A
     git -C "$d" -c user.name=T -c user.email=t@example.com commit -q -m base
     git -C "$d" checkout -q -b pr
@@ -1720,6 +1721,7 @@ test_workflow_changes_job_answers_true_unless_only_unread_files_changed() {
     sed -n 's/^needed=//p' "$WORK/out.$1"
   }
   [ "$(merge_case docs pull_request 'printf y >>docs/BACKLOG.md')" = false ] || die "a pull request changing only docs/BACKLOG.md needs the tests"
+  [ "$(merge_case backlogdone pull_request 'printf y >>docs/BACKLOG-DONE.md')" = false ] || die "a pull request changing only docs/BACKLOG-DONE.md needs the tests (PBI-1.60)"
   [ "$(merge_case readme pull_request 'printf y >>README.md')" = true ] || die "a pull request changing README.md does not need the tests"
   [ "$(merge_case list pull_request 'printf "README.md\n" >>bootstrap/not-read-by-tests.txt; printf y >>README.md')" = true ] ||
     die "a pull request that lists README.md itself skipped its own tests (the base's list must decide)"
