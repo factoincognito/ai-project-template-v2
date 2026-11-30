@@ -138,7 +138,9 @@ the run made on GitHub, DIR its copy on this computer.
 
 It only reads: GitHub through gh (GET calls only), the copy through git
 commands that read and its files. It changes nothing on GitHub or in DIR
-and deletes nothing. gh must be signed in (gh auth status).
+and deletes nothing. gh must be signed in (gh auth status). One check,
+rules-edition, runs the copy's own .github/scripts/check-rules-edition.sh
+(it reads the files of rules/ only), so run this on a copy you made.
 
 Each check prints one line: PASS, FAIL or SKIP, its name and a reason.
 SKIP is only for what a finished run cannot show. Exit code 0 when no
