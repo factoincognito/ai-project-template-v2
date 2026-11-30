@@ -43,8 +43,13 @@ case "$FOLDER" in /*) ;; *) FOLDER="$PWD/$FOLDER" ;; esac
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# hasher: the name of the tool that sha256_of runs.
+hasher() {
+  if command -v sha256sum >/dev/null 2>&1; then echo sha256sum; else echo shasum; fi
+}
+
 sha256_of() {
-  if command -v sha256sum >/dev/null 2>&1; then
+  if [ "$(hasher)" = sha256sum ]; then
     sha256sum "$1" | cut -d' ' -f1
   else
     shasum -a 256 "$1" | cut -d' ' -f1
@@ -71,7 +76,7 @@ done
 [ -n "$got" ] || fail "No download of bash-$VERSION.tar.gz from ftp.gnu.org or from its mirror ftpmirror.gnu.org."
 
 # Only the file with the pinned hash is built.
-actual="$(sha256_of "$WORK/bash.tar.gz")"
+actual="$(sha256_of "$WORK/bash.tar.gz")" || fail "$(hasher) failed on the downloaded bash-$VERSION.tar.gz, so its SHA-256 was not checked and it was not built."
 if [ "$actual" != "$SHA256" ]; then
   fail "The downloaded bash-$VERSION.tar.gz has SHA-256 $actual, not the pinned $SHA256; it was not built."
 fi
