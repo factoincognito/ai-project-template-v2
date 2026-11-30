@@ -12,9 +12,11 @@
 #
 # A test's time is its result line's timestamp ("ok   test_x" or
 # "FAIL test_x") minus the timestamp of the result line before it, or of
-# the start of the test step ("##[group]Run " for a step that is not an
-# action) for the first test of a log (so the first test's time also
-# holds the harness's start-up). A test runs once per leg in a run,
+# the start of the test step for the first test of a log (so the first
+# test's time also holds the harness's start-up). The test step is the
+# last "##[group]Run " line of a step that is not an action before the
+# first result, so an earlier step, such as a bash 3.2 build on a cache
+# miss, is not counted. A test runs once per leg in a run,
 # so the logs of several runs can be given: a test's time on one leg is
 # the mean over the logs it appears in. Prints a
 # header "test <leg>...", in the order ubuntu-latest, macos-latest,
@@ -55,7 +57,7 @@ done | LC_ALL=C awk -F'\t' '
     return h * 3600 + m * 60 + s
   }
   {
-    os = $1; logf = $2; prev = ""; day = ""; n = 0
+    os = $1; logf = $2; prev = ""; start = ""; day = ""; n = 0
     while ((getline line < logf) > 0) {
       sub(/\r$/, "", line)
       if (line !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) continue
@@ -64,7 +66,9 @@ done | LC_ALL=C awk -F'\t' '
       t = secs(ts)
       if (day != "" && substr(ts, 1, 10) != day) t += 86400
       if (day == "") day = substr(ts, 1, 10)
-      if (prev == "" && rest ~ /^##\[group\]Run / && rest !~ /^##\[group\]Run [A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@/) { prev = t; continue }
+      # The latest step that is not an action before the first result is the test step.
+      if (prev == "" && rest ~ /^##\[group\]Run / && rest !~ /^##\[group\]Run [A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@/) { start = t; continue }
+      if (prev == "" && start != "" && (rest ~ /^ok   test_[A-Za-z0-9_]+$/ || rest ~ /^FAIL test_[A-Za-z0-9_]+$/)) prev = start
       if (prev != "" && (rest ~ /^ok   test_[A-Za-z0-9_]+$/ || rest ~ /^FAIL test_[A-Za-z0-9_]+$/)) {
         name = substr(rest, 6)
         sum[name, os] += t - prev; cnt[name, os]++
