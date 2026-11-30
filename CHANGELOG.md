@@ -7,14 +7,22 @@ A bootstrapped project records the tag it was built from.
 ## [Unreleased]
 
 ### Changed
+- Backlog: PBI-1.37, 1.39, 1.54, 1.60, 1.61, 1.64, 1.74 and 1.76 marked done and moved to `docs/BACKLOG-DONE.md`; PBI-1.78 added for three loose ends of their reviews; PBI-1.40 notes its points 1 and 4 done
+- The header of the shipped setup script links `docs/BACKLOG-DONE.md`, the `STATUS.md` stub says that references in its fields are Markdown links, and the comment on the patch-length guard says what `[` takes (#545)
+- `bootstrap/e2e-check.sh --help` says that the rules-edition check runs the copy's own script (#546)
+- `bootstrap/test-durations.txt` holds times read from the logs of a real CI run, and `durations-from-logs.sh` times a log's first test from the test step (#550)
+- `.shellcheckrc` keeps SC2030 and SC2031 on; the three test suites turn them off in their own files (#539)
+- `docs/BACKLOG-DONE.md` is in `bootstrap/not-read-by-tests.txt`, so a PR that only marks an entry done does not run the Bootstrapper matrix (#543)
 - Backlog: PBI-1.75 (the setup's note about the .NET SDK) marked done and moved to `docs/BACKLOG-DONE.md`; PBI-1.76 added for its two non-blocking follow-ups (PR #527)
 - README: one sentence says the project was developed with the assistance of AI (#529).
 - The README stub says in one sentence that the project was developed with the assistance of AI, and a test pins it, carrying out `RULES.md` § 32 (2) of the product office (#530).
 
 ### Added
+- Tests for the harness cleanup under `BOOTSTRAP_TEST_KEEP_COPIES` (#540), for `set +m` in a plain run of `coverage.sh run` (#541), for the C# rows of the link check and of `expected_change` (#542), for the shard legs read from the workflow, the literal bash 3.2 pin and the failing hasher (#544), for the pointer check of `.sh` and `.yml` stubs and the exit-2 path of the rules-edition check (#546), and for the install path and the `shasum` branch of `coverage.sh` (#548)
 - NEXT_SESSION: the newcomer pre-check on the v2.11.0 candidate, one stop, not a defect (the release prep is PR #524, which no release lists), and `STATUS.md` after the release (PR #526)
 
 ### Fixed
+- The Rules edition check says that a push to `main` is not compared, and a failed lookup of the folder at the merge base is exit 2, not "absent" (#547)
 - The line coverage run (`bootstrap/coverage.rb`) maps a stamped copy of a script whose commit stamp has upper-case hex digits, as `bootstrap/build.sh` accepts them, and a test pins the shapes of both stamps on the side where a copy is refused (PBI-1.54, item (3)) (PR #537)
 
 ## [2.11.0] — 2026-11-23
