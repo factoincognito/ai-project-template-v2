@@ -2445,6 +2445,31 @@ test_coverage_run_removes_its_folder_and_stops_the_suite_when_interrupted() {
   done
 }
 
+test_coverage_run_keeps_monitor_mode_out_of_the_suite_when_the_shell_options_are_exported() {
+  # Under bashcov, SHELLOPTS is exported, so an option that run switches on
+  # for its own shell (set -m, for the suite's process group) would reach
+  # every bash the suite starts, each in a process group of its own, out of
+  # run_cleanup's reach (found by CI on #495). The suite must start without
+  # monitor mode, whatever run's own shell has on.
+  local d="$WORK/cov"
+  cov_repo "$d/repo"
+  cov_fakes "$d"
+  printf '%s\n' '#!/usr/bin/env bash' \
+    "case \"\$-\" in *m*) echo monitor >\"$d/flags\" ;; *) echo plain >\"$d/flags\" ;; esac" >"$d/flags.sh"
+  chmod +x "$d/flags.sh"
+  mkdir -p "$d/tmp"
+  (
+    unset BOOTSTRAP_TEST_KEEP_COPIES BOOTSTRAP_COVERAGE_DIR BASHCOV
+    cd "$d/repo"
+    env SHELLOPTS=braceexpand PATH="$d/bin:$PATH" TMPDIR="$d/tmp" BOOTSTRAP_COVERAGE_ROOT="$d/repo" \
+      bash "$COVERAGE" run "$d/results" suite "$d/flags.sh"
+  ) >"$d/out" 2>&1 || {
+    cat "$d/out" >&2
+    die "the run failed"
+  }
+  [ "$(cat "$d/flags")" = plain ] || die "the suite started in monitor mode"
+}
+
 test_coverage_run_refuses_bad_arguments_and_a_missing_result() {
   local d="$WORK/cov" n
   cov_repo "$d/repo"
