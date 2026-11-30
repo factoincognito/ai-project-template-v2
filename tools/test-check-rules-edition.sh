@@ -481,13 +481,31 @@ test_template_mode_a_lookup_that_fails_is_exit_2_not_absent() {
   (cd "$r" && git checkout -q -b feat && git rm -rq bootstrap/stubs/rules)
   commit_all "$r" "delete the edition"
   real="$(command -v git)"
-  bin="$WORK/failing-git.$RANDOM"
-  mkdir -p "$bin"
+  bin="$(mktemp -d "$WORK/failing-git.XXXXXX")"
   printf '#!/bin/sh\ncase "$1" in cat-file | ls-tree) echo "fatal: simulated failure" >&2; exit 128 ;; esac\nexec "%s" "$@"\n' "$real" >"$bin/git"
   chmod +x "$bin/git"
   RC=0
   OUT="$(cd "$r" && env PATH="$bin:$PATH" EDITION_BASE=main bash "$CHECK" --template bootstrap/stubs/rules 2>&1)" || RC=$?
   expect 2 "could not look"
+}
+
+test_template_mode_a_merge_base_that_cannot_be_found_is_exit_2() {
+  # `git diff base...HEAD` is run before the merge base is looked up, so a
+  # real repository without common history stops there; the guard after
+  # `git merge-base` is reached when only merge-base fails (faked here):
+  # exit 2 and its message, not the exit 1 of "the edition is wrong".
+  local r bin real
+  r="$(tpl_repo)"
+  good "$r/bootstrap/stubs/rules" && commit_all "$r" "edition on main"
+  (cd "$r" && git checkout -q -b feat && git rm -rq bootstrap/stubs/rules)
+  commit_all "$r" "delete the edition"
+  real="$(command -v git)"
+  bin="$(mktemp -d "$WORK/failing-merge-base.XXXXXX")"
+  printf '#!/bin/sh\ncase "$1" in merge-base) echo "fatal: simulated failure" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$real" >"$bin/git"
+  chmod +x "$bin/git"
+  RC=0
+  OUT="$(cd "$r" && env PATH="$bin:$PATH" EDITION_BASE=main bash "$CHECK" --template bootstrap/stubs/rules 2>&1)" || RC=$?
+  expect 2 "no merge base of"
 }
 
 test_template_mode_folder_added_after_the_base_and_absent_passes() {
