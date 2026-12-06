@@ -1,4 +1,4 @@
-# Process P-5. Refusals by Claude's permission check, and missing capabilities
+# Process P-5. Refusals by Claude's permission check, approval prompts and missing capabilities
 
 P-5 § 1 Missing capabilities
 (1) Before calling something unavailable, a session checks its own tool list.
@@ -28,7 +28,7 @@ P-5 § 6 Refused startup attach
 P-5 § 7 Avoidable prompts
 (1) A session writes its commands so that Claude's permission check has no cause to stop for the product owner's approval of a step the work does not need. To that end:
 (a) no command's text contains `.claude`, as a path or as text that only mentions it; a file there is read with the file-reading tool;
-(b) text the session composes for a file, such as a brief, a comment, a PR description or a script, is written with the file tools, not through a heredoc, `echo`, `printf` or `sed`;
+(b) text the session composes, such as a brief, a comment, a PR description or a script, is written with the file tools, or with `-F body=@file`, never inline: not through a heredoc, `echo`, `printf` or `sed`, and not with `--body "…"`;
 (c) a command holds no delete of a file or folder the work does not need removed;
 (d) a step the check may stop for runs as a command of its own.
 (2) When the check stops for the product owner's approval of a step all the same, the session records it as P-5 § 3 (2) records a refusal: the command, the cause it can see, or infers and marks as inferred, and whether the step was needed.

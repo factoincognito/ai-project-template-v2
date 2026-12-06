@@ -7,10 +7,13 @@ P-3 § 1 Start of a review
 
 P-3 § 2 Independence of the reviewer
 (1) A review runs as a separate invocation from the implementation; a context reset within the same session does not suffice.
-(2) The reviewer is given only the diff, the documents it reviews against (the specification, the review standard of this process and the project's own standards), and, for a PR that changes code, the test coverage narrative table and the red run from the PR description.
+(2) The reviewer is given only the diff, the documents it reviews against (the specification, the review standard of this process and the project's own standards; for a decision the change carries out, that decision's row in the project's decisions file, never the PR description's relay of it), and, for a PR that changes code, the test coverage narrative table and the red run from the PR description.
 (3) The reviewer is never given the author's reasoning: the rest of the PR description, the implementation conversation or design-time memory.
 (4) The reviewer reads the PR's diff and files through git and the GitHub API itself; no dump of the PR is posted for it.
-(5) In addition to (2), where the reviewer is an agent a session starts or resumes, the prompt that starts or resumes it names the head to review and the session the verdict signs for, named as P-2 § 4 (5) sets out, and asks for a verdict that names both and holds P-3 § 3 (1) and (6).
+(5) In addition to (2), where the reviewer is an agent a session starts or resumes:
+(a) before the session starts or resumes it, the session confirms through the GitHub API the head of the PR that the prompt names;
+(b) the prompt names the head to review and the session that started the agent, as the session the verdict signs for, named as P-2 § 4 (5) sets out, and asks for a verdict that names that session, the agent's role and the head, and holds P-3 § 3 (1) and (6); an agent's own session ID is not used, since it may be the same as that of another agent of its session;
+(c) the prompt tells the agent to read the PR through the API and to work in a clone or worktree of its own, never the session's clone, and states the limits of P-5 § 7 (3).
 
 P-3 § 3 Review standard
 Every review contains, without being asked:

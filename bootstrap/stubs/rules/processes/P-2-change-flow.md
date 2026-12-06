@@ -34,6 +34,7 @@ P-2 § 6 Abandoned claims
 (1) A claim with no new commit or comment from its session for 7 days is abandoned, unless it waits on the product owner, a review or a fix prompt.
 (2) Another session may then say on it that it takes the files over, and go ahead in its own claim PR. Once its own PR carries those files, it closes the abandoned PR with a comment linking its own.
 (3) If the first session comes back, it settles the overlap on the new claim, which goes first.
+(4) A claim of the session that wrote a handover at the stop of Process P-8 § 5 (4), which the handover gives by repository and PR number, may be taken over by the session the handover is for, without the 7 days of (1), by a comment on the claim PR that says it takes the claim over and names the session as P-2 § 4 (5) sets out. (1) to (3) apply to every other case and to every other session.
 
 P-2 § 7 Conflicts
 (1) On a conflict, the session merges the default branch into its branch and keeps both sides' content where possible.

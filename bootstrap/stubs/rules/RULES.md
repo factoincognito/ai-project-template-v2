@@ -30,6 +30,9 @@ In these Rules:
 (9) "local rule" means a paragraph `L § n` of the project's own `RULES.md`; a "local process" is a process kept in the project.
 (10) "these Rules" means the edition in `rules/`: `rules/RULES.md`, the processes in `rules/processes/` and the policies in `rules/policies/`; "Process P-n" means `rules/processes/P-n-<name>.md`. In these Rules, `RULES.md` means the project's own file of local rules.
 (11) "reviewed PR" means a PR that has the review § 28 requires for its kind of change.
+(13) "agent" means a Claude Code agent that a session starts to do a task of its own, in a context separate from that session's.
+(14) "brief" means the text a session writes and gives an agent to state its task, except the prompt of a review agent under Process P-3, which holds the inputs Process P-3 § 2 sets; what the harness gives every agent is not part of it.
+(15) "review agent" means an agent that reviews a PR under Process P-3.
 
 § 5 Form of the Rules
 (1) These Rules are divided into chapters. Paragraphs are numbered `§ 1`, `§ 2`… in one sequence, subsections `(1)`, `(2)`…; a number is never reused.
