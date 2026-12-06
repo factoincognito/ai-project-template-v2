@@ -582,6 +582,18 @@ test_template_review_and_changelog_workflows_are_not_in_the_manifest() {
   done
 }
 
+test_template_has_no_review_or_changelog_workflow() {
+  # Adam, 2026-12-06 11:58, "Drop both, apyr": the template repository has no
+  # review-ready marker workflow and no changelog reminder workflow. Neither
+  # file may exist, and no workflow may post either marker comment.
+  local f
+  for f in .github/workflows/review.yml .github/workflows/changelog.yml; do
+    [ ! -e "$REPO/$f" ] || die "$f exists; the template repository dropped it"
+  done
+  ! grep -lE 'clead-review-ready|clead-changelog-step' "$REPO"/.github/workflows/*.yml >&2 ||
+    die "a workflow posts the review-ready or the changelog-step marker"
+}
+
 # ---------- changelog.yml: the reminder after a merge (this repo only) ----------
 # After a merge, changelog.yml posts a reminder about CHANGELOG.md. A PR that
 # already changed CHANGELOG.md (such as a project's setup PR) gets no
