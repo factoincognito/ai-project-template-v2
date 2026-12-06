@@ -11316,7 +11316,7 @@ test_the_pack_overlay_replaces_ci_yml_adds_missing_gitignore_lines_and_refuses_o
   out="$d/copy"
   mkdir -p "$out/.github/workflows"
   printf 'stub\n' >"$out/.github/workflows/ci.yml"
-  printf 'node_modules/\n.env\n*.log' >"$out/.gitignore"
+  printf 'node_modules\n.env\n*.log' >"$out/.gitignore"
   printf 'keep\n' >"$out/README.md"
   rc=0
   (
@@ -11330,7 +11330,7 @@ test_the_pack_overlay_replaces_ci_yml_adds_missing_gitignore_lines_and_refuses_o
   cmp -s "$REPO/languages/node/ci.yml" "$out/.github/workflows/ci.yml" || die "ci.yml was not replaced"
   # The lines that were there stay, the missing ones follow in the pack's
   # order, none twice, and the last line of the old file is ended first.
-  printf '%s\n' node_modules/ .env '*.log' dist/ coverage/ .DS_Store Thumbs.db >"$d/want"
+  printf '%s\n' node_modules .env '*.log' dist/ coverage/ .DS_Store Thumbs.db >"$d/want"
   expect_same ".gitignore" "$d/want" "$out/.gitignore"
   [ "$(cat "$out/README.md")" = keep ] || die "a file the pack does not have was changed"
   cmp -s "$REPO/languages/node/package.json" "$out/package.json" || die "package.json not laid out"
