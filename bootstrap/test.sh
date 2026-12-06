@@ -571,8 +571,8 @@ test_template_ci_is_not_in_the_manifest() {
 }
 
 test_template_review_and_changelog_workflows_are_not_in_the_manifest() {
-  # review.yml and changelog.yml run in this repo only; nothing lists them, so
-  # a project bootstrapped from the template never gets them.
+  # review.yml and changelog.yml do not exist in the template, and neither may
+  # be a manifest entry, so a project bootstrapped from it never gets them.
   # Lines are trimmed as build.sh trims them, so a padded entry still counts.
   local f
   for f in .github/workflows/review.yml .github/workflows/changelog.yml; do
