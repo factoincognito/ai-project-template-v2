@@ -18,6 +18,12 @@ A bootstrapped project records the tag it was built from.
 - The README stub says in one sentence that the project was developed with the assistance of AI, and a test pins it, carrying out `RULES.md` § 32 (2) of the product office (#530).
 
 ### Added
+- Rules edition `2026-11-24-3c85b5b`: the edition text gains one paragraph, `RULES.md` § 32 (2) (PR #531)
+- Rules editions `2026-11-24-12da8a9` and `2026-11-24-4adeed1`: new edition ids, the text unchanged (PRs #532 and #533)
+- Rules edition `2026-11-25-1144bf3`: Process P-1 gains the order of the requests of a startup (PR #534)
+- Rules edition `2026-11-25-2e5e651`: Process P-1 § 11 (5) names the reads of a startup in one request (PR #535)
+- Rules edition `2026-11-25-fc984a6`: Process P-1 § 11 (5) says the clone made in a startup is the current source for its reads (PR #536)
+- Rules edition `2026-11-27-ba1e7e4`: a new edition id, the text unchanged (PR #538)
 - Tests for the harness cleanup under `BOOTSTRAP_TEST_KEEP_COPIES` (#540), for `set +m` in a plain run of `coverage.sh run` (#541), for the C# rows of the link check and of `expected_change` (#542), for the shard legs read from the workflow, the literal bash 3.2 pin and the failing hasher (#544), for the pointer check of `.sh` and `.yml` stubs and the exit-2 path of the rules-edition check (#546), and for the install path and the `shasum` branch of `coverage.sh` (#548)
 - NEXT_SESSION: the newcomer pre-check on the v2.11.0 candidate, one stop, not a defect (the release prep is PR #524, which no release lists), and `STATUS.md` after the release (PR #526)
 
