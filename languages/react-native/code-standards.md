@@ -27,6 +27,12 @@ Root files come straight from the pack (`package.json`, `tsconfig.json`, `biome.
 
 The starter has no navigation library. If the app needs more than one screen, add one (for example `npx expo install expo-router`, then follow its setup) in its own change.
 
+An `expo-router` app is laid out differently from the starter; the same change makes these moves:
+
+- `"main"` in `package.json` is `expo-router/entry`. `src/index.ts` goes, with its `!src/index.ts` line under `collectCoverageFrom`, and so do `src/App.tsx` and `src/App.test.tsx`.
+- `app.json` lists `expo-router` under `plugins` and sets a `scheme`.
+- Screens are files under `src/app/`, and the root layout is `src/app/_layout.tsx`. Everything under `src/app/` is a route, so tests of screens sit outside it (for example in `src/__tests__/app/`). The other rules of this section stand: logic in plain modules, tests named `*.test.ts` or `*.test.tsx`, and every file under `src/` except tests counts towards the coverage gate.
+
 `app.json` holds placeholders only: set `name` and `slug` before the first `npx expo start`. Icons and a splash screen are not included; add them to `app.json` together with the image files when the app has them.
 
 ### First-time setup

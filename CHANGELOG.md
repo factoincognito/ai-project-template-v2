@@ -29,6 +29,7 @@ A bootstrapped project records the tag it was built from.
 - NEXT_SESSION: the newcomer pre-check on the v2.11.0 candidate, one stop, not a defect (the release prep is PR #524, which no release lists), and `STATUS.md` after the release (PR #526)
 
 ### Fixed
+- The `.gitignore` of the template, of the bootstrapped project and of the node, web and React Native packs ignores `node_modules` as a directory and as a symlink: the line was `node_modules/`, which git does not match against a symlink, so a shared install linked into a worktree showed as untracked, and a test pins both (#554)
 - The Rules edition check says that a push to `main` is not compared, and a failed lookup of the folder at the merge base is exit 2, not "absent" (#547)
 - The line coverage run (`bootstrap/coverage.rb`) maps a stamped copy of a script whose commit stamp has upper-case hex digits, as `bootstrap/build.sh` accepts them, and a test pins the shapes of both stamps on the side where a copy is refused (PBI-1.54, item (3)) (PR #537)
 
