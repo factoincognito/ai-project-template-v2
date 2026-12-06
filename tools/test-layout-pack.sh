@@ -1010,6 +1010,31 @@ test_template_only_files_are_not_in_the_manifest() {
     die "template-only file listed in the manifest"
 }
 
+test_shipped_gitignores_ignore_node_modules_as_a_directory_and_as_a_symlink() {
+  # A pattern with a trailing slash matches only a directory, so a
+  # node_modules symlink (one shared install linked into a worktree) showed
+  # as untracked. The repo's own .gitignore and the three packs that ship
+  # one must ignore both.
+  local f n=0 d
+  for f in "$REPO/.gitignore" "$REPO/languages/node/gitignore" "$REPO/languages/web/gitignore" \
+    "$REPO/languages/react-native/gitignore"; do
+    n=$((n + 1))
+    d="$WORK/gi.$n.$RANDOM"
+    mkdir -p "$d/shared" "$d/real/node_modules"
+    printf 'x\n' >"$d/shared/x.js"
+    printf 'x\n' >"$d/real/node_modules/x.js"
+    git -C "$d" init -q
+    cp "$f" "$d/.gitignore"
+    cp "$f" "$d/real/.gitignore"
+    ln -s ../shared "$d/node_modules" 2>/dev/null || ln -s shared "$d/node_modules"
+    [ -z "$(git -C "$d" status --porcelain --untracked-files=all -- node_modules)" ] ||
+      die "$f: a node_modules symlink shows as untracked"
+    [ -z "$(git -C "$d/real" status --porcelain --untracked-files=all -- node_modules)" ] ||
+      die "$f: a node_modules directory shows as untracked"
+  done
+  [ "$n" -eq 4 ] || die "checked $n gitignore files, expected 4"
+}
+
 # ---------- run ----------
 
 TESTS=$(declare -F | awk '{print $3}' | grep '^test_')
