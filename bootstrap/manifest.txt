@@ -17,8 +17,7 @@
 
 # Workflows are listed by file so template-only workflows never ship. None
 # is listed: the project's ci.yml is the stub in
-# bootstrap/stubs/.github/workflows/, and the workflows of this repo,
-# review.yml and changelog.yml included, stay here (PO-220 Q4).
+# bootstrap/stubs/.github/workflows/, and the workflows of this repo stay here.
 
 docs/DEV_INFRASTRUCTURE.md
 docs/SPEC.md

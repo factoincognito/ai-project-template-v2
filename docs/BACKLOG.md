@@ -46,8 +46,7 @@ get a working project in any supported language.
   that is a directory is copied recursively with everything in it; a
   listed path that does not exist is a build error. Initial content:
   `CLAUDE.md`, `.gitattributes`, `.gitignore`,
-  `.github/PULL_REQUEST_TEMPLATE.md`, `.github/workflows/ci.yml`,
-  `.github/workflows/review.yml`, `.github/workflows/changelog.yml`
+  `.github/PULL_REQUEST_TEMPLATE.md`, `.github/workflows/ci.yml`
   (workflows listed by file, so template-only workflows never ship),
   `memory/roles.md`, `memory/standards.md`, `docs/CROG_ONBOARDING.md`,
   `docs/ROUTINES.md`, `docs/SPEC.md`,
@@ -261,7 +260,7 @@ get a working project in any supported language.
   **Approach (Adam chose Clead's recommendation, 2026-10-29).** Files that a project needs either way are written in role-neutral wording, so one version works with and without Claude. The option then only leaves out the files that exist only for Claude. There are not two versions of each file.
 
   **Facts (Clead, checked 2026-10-29 at main e9fa8cd).**
-  - Files that exist only for Claude, so the option can leave them out: `CLAUDE.md`, `memory/roles.md`, `memory/context.md`, `docs/CROG_ONBOARDING.md`, `docs/ROUTINES.md`, `docs/NEXT_SESSION.md`, `.github/workflows/review.yml`, `.github/workflows/changelog.yml`.
+  - Files that exist only for Claude, so the option can leave them out: `CLAUDE.md`, `memory/roles.md`, `memory/context.md`, `docs/CROG_ONBOARDING.md`, `docs/ROUTINES.md`, `docs/NEXT_SESSION.md`. (`.github/workflows/review.yml` and `.github/workflows/changelog.yml` were in this list when checked; they no longer ship, #555, and the template repository no longer has them, #557.)
   - Files a project needs either way that name Claude, Clead or Crog, so they need role-neutral wording: `README.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `memory/standards.md`, `docs/SPEC.md`, `docs/BACKLOG.md`, `docs/DEV_INFRASTRUCTURE.md`, `docs/decisions/0001-rebuild-workflow.md`, `CHANGELOG.md`, `licenses/NOTICE`, `languages/README.md`, every pack's `code-standards.md`, and the script's closing messages (`say_left_for_clead` and the "What to do next" text).
   - The script already removes files at setup: `tidy_up` drops the README's setup section and every pack but the chosen one. Leaving out more files uses the same step.
   - What it touches beyond that: the fill table, the answer file that `--again` and `--resume` read, `bootstrap/e2e-check.sh`, the tests in `bootstrap/test-bootstrap-project.sh`, and the end-to-end run plan, which gets a second variant.
