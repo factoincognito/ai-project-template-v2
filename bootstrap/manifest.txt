@@ -15,11 +15,10 @@
 # The Rules edition check that the stub's and each pack's CI run on rules/.
 .github/scripts/check-rules-edition.sh
 
-# Workflows are listed by file so template-only workflows never ship. The
-# template's own ci.yml is one of them: the project's ci.yml is the stub in
-# bootstrap/stubs/.github/workflows/.
-.github/workflows/review.yml
-.github/workflows/changelog.yml
+# Workflows are listed by file so template-only workflows never ship. None
+# is listed: the project's ci.yml is the stub in
+# bootstrap/stubs/.github/workflows/, and the workflows of this repo,
+# review.yml and changelog.yml included, stay here (PO-220 Q4).
 
 docs/DEV_INFRASTRUCTURE.md
 docs/SPEC.md

@@ -570,7 +570,7 @@ test_template_ci_is_not_in_the_manifest() {
     die "the template's own ci.yml is listed in the manifest, so it would ship"
 }
 
-# ---------- changelog.yml: the reminder after a merge (shipped) ----------
+# ---------- changelog.yml: the reminder after a merge (this repo only) ----------
 # After a merge, changelog.yml posts a reminder about CHANGELOG.md. A PR that
 # already changed CHANGELOG.md (such as a project's setup PR) gets no
 # reminder. The tests run the step's own run: script with a stub gh on
