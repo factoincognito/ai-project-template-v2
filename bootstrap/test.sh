@@ -570,7 +570,19 @@ test_template_ci_is_not_in_the_manifest() {
     die "the template's own ci.yml is listed in the manifest, so it would ship"
 }
 
-# ---------- changelog.yml: the reminder after a merge (shipped) ----------
+test_template_review_and_changelog_workflows_are_not_in_the_manifest() {
+  # review.yml and changelog.yml run in this repo only; nothing lists them, so
+  # a project bootstrapped from the template never gets them.
+  # Lines are trimmed as build.sh trims them, so a padded entry still counts.
+  local f
+  for f in .github/workflows/review.yml .github/workflows/changelog.yml; do
+    ! grep -vE '^[[:space:]]*(#|$)' "$REPO/bootstrap/manifest.txt" |
+      sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -xF "$f" >/dev/null ||
+      die "$f is listed in the manifest, so it would ship"
+  done
+}
+
+# ---------- changelog.yml: the reminder after a merge (this repo only) ----------
 # After a merge, changelog.yml posts a reminder about CHANGELOG.md. A PR that
 # already changed CHANGELOG.md (such as a project's setup PR) gets no
 # reminder. The tests run the step's own run: script with a stub gh on
