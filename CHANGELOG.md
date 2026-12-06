@@ -7,7 +7,9 @@ A bootstrapped project records the tag it was built from.
 ## [Unreleased]
 
 ### Changed
-- A bootstrapped project no longer gets `.github/workflows/review.yml` (a review-ready marker comment) and `.github/workflows/changelog.yml` (a changelog reminder comment): they are out of `bootstrap/manifest.txt` and out of the two READMEs' lists of what the project has, because no rule of the product office provides for automation of that kind in the review flow. The two files stay in this repository (#555)
+- The template repository no longer has `.github/workflows/review.yml` and `.github/workflows/changelog.yml`; a test pins that neither file exists and no workflow posts their markers, and the five tests of the changelog workflow's script are gone with it (#557)
+- Rules edition `2026-12-06-048ec80`: the edition text changes in `RULES.md` and in Processes P-1, P-2, P-3, P-5 and P-8 (PR #556)
+- A bootstrapped project no longer gets `.github/workflows/review.yml` (a review-ready marker comment) and `.github/workflows/changelog.yml` (a changelog reminder comment): they are out of `bootstrap/manifest.txt` and out of the two READMEs' lists of what the project has, because no rule of the product office provides for automation of that kind in the review flow. The two files stayed in this repository until #557 removed them (#555)
 - Backlog: PBI-1.37, 1.39, 1.54, 1.60, 1.61, 1.64, 1.74 and 1.76 marked done and moved to `docs/BACKLOG-DONE.md`; PBI-1.78 added for three loose ends of their reviews; PBI-1.40 notes its points 1 and 4 done
 - The header of the shipped setup script links `docs/BACKLOG-DONE.md`, the `STATUS.md` stub says that references in its fields are Markdown links, and the comment on the patch-length guard says what `[` takes (#545)
 - `bootstrap/e2e-check.sh --help` says that the rules-edition check runs the copy's own script (#546)
