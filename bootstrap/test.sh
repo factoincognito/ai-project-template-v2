@@ -573,9 +573,11 @@ test_template_ci_is_not_in_the_manifest() {
 test_template_review_and_changelog_workflows_are_not_in_the_manifest() {
   # review.yml and changelog.yml run in this repo only; nothing lists them, so
   # a project bootstrapped from the template never gets them.
+  # Lines are trimmed as build.sh trims them, so a padded entry still counts.
   local f
   for f in .github/workflows/review.yml .github/workflows/changelog.yml; do
-    ! grep -vE '^[[:space:]]*(#|$)' "$REPO/bootstrap/manifest.txt" | grep -xF "$f" >/dev/null ||
+    ! grep -vE '^[[:space:]]*(#|$)' "$REPO/bootstrap/manifest.txt" |
+      sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -xF "$f" >/dev/null ||
       die "$f is listed in the manifest, so it would ship"
   done
 }
