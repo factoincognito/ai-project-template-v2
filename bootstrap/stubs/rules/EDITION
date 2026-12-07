@@ -1,7 +1,7 @@
-2026-12-06-048ec80
+2026-12-07-9d5ab0f
 9528dfa6e0dd00a3a2e170e9dcc5f5fb18866dd708e17246ff3ca5c653dc83a5  RULES.md
 4ad72e0ca38dd38cd8e9c21b62f5530fe11291d8cef1d8fef111bf77e52789b7  policies/third-party-ip.md
-ed9c2279ae4fd67890f2f75713aeb48988815f09527538382949de6be5096f79  processes/P-1-session-startup.md
+ef4acae0927b879f176afab276d66612c526dd7805a0dc4ca67a79e6c47cbc46  processes/P-1-session-startup.md
 fc0bcd573766dca8a3f9d83790e1f97d47a628eca823c41bb3a4d8a12ce05d2d  processes/P-10-unattended-and-scheduled-work.md
 5087a8f5ab3f77f04311becf694d423b2c3abf744584452fbd05b7d525d69bcb  processes/P-11-engineering-infrastructure.md
 b00c872e59e6805823d5bd4186b9f2dc29ad7f795349387ba5f3ba7ec6be5a5f  processes/P-2-change-flow.md
