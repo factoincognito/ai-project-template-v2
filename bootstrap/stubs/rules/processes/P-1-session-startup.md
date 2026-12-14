@@ -23,6 +23,7 @@ P-1 § 4 State of the work
 (3) Where a project its work touches keeps a staging file (`docs/NEXT_SESSION.md`), the session finds the entries its task touches by searching the file for the task's subject, reads those entries and not the rest (P-1 § 11 (1)). It does this before the startup report of P-1 § 10 where the product owner's first message names the task, and otherwise before it first changes a file of that project. Where the search finds no entry for the task's subject, it reads none and says so as P-1 § 10 (2) sets out. Every entry it touches gets a disposition in accordance with Process P-8 § 4.
 (4) It derives the current item from the open PRs and the project's backlog.
 (5) In its first reply, a session the product owner starts names every entry of the project's backlog not marked `DONE` that is due within the next seven days or overdue, with its date.
+(6) A session has its session link before it first names itself, as Process P-2 § 4 (6) sets out.
 
 P-1 § 5 Today's work
 (1) A session that the product owner starts asks them what today's work is, unless their first message says it.
