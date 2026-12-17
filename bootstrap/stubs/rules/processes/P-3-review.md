@@ -14,6 +14,7 @@ P-3 § 2 Independence of the reviewer
 (a) before the session starts or resumes it, the session confirms through the GitHub API the head of the PR that the prompt names;
 (b) the prompt names the head to review and the session that started the agent, as the session the verdict signs for, named as P-2 § 4 (5) sets out, and asks for a verdict that names that session, the agent's role and the head, and holds P-3 § 3 (1) and (6); an agent's own session ID is not used, since it may be the same as that of another agent of its session;
 (c) the prompt tells the agent to read the PR through the API and to work in a clone or worktree of its own, never the session's clone, and states the limits of P-5 § 7 (3).
+(6) What the harness gives every agent does not count as given. A reviewer that finds material in its context which neither (2) nor (5) names as given to it, the author's reasoning of (3) included, such as messages of the product owner, says so in its verdict under what it did not verify and uses none of it as evidence.
 
 P-3 § 3 Review standard
 Every review contains, without being asked:
