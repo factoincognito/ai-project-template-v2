@@ -118,6 +118,104 @@ The `DONE` entries of `docs/BACKLOG.md` (`RULES.md` L § 2 (1)), under the secti
   holds: one project per repository, and the repo files are Clead's
   memory. Docs only.
 
+- **[DONE] PBI-1.10** (pipeline built in PR #60. Done 2026-12-18, Adam by voice in a session: the tag `v2.1.0` is in this repository and in `factoincognito/ai-project-bootstrap`; the bootstrapper's file list at that tag is the manifest plus the seven stubs (48 files), its `CHANGELOG.md` names `v2.1.0` and the template commit `e39c64507c278b1f47cfc7c008b672ebb50c9481`, and Adam confirmed that the bootstrapper repository shows the "Use this template" button; the pipeline has published every tag since, up to `v2.11.0`. Was: done once the v2.1.0
+  publish passes the "Done when" checks below. Adam, 2026-10-01: acuteping is not created until the whole toolchain is verifiably working, meaning PBI-1.15 is done and PBI-1.14 is built with Adam's end-to-end runs passed; see PBI-1.14 "Done when") — Build pipeline that
+  produces the bootstrapper.
+  Intent approved by Adam in chat, 2026-09-30 (recorded on PR #58).
+
+  **Why.** A project bootstrapped from this repo must not inherit the
+  template's own working files (backlog, changelog, decisions, session
+  notes, release notes); it should only record which template version
+  it came from. This repo stays the development repo; a pipeline builds
+  a clean bootstrapper from it and publishes it to a separate repo,
+  `factoincognito/ai-project-bootstrap`, which is marked as a GitHub template
+  repository. Projects are bootstrapped from there ("Use this
+  template"), never from this repo and never by forking.
+
+  **Manifest.** `bootstrap/manifest.txt` lists every path copied from
+  this repo as is. Format: one path per line, relative to the repo root;
+  blank lines and lines starting with `#` are ignored; no globs; a path
+  that is a directory is copied recursively with everything in it; a
+  listed path that does not exist is a build error. Initial content:
+  `CLAUDE.md`, `.gitattributes`, `.gitignore`,
+  `.github/PULL_REQUEST_TEMPLATE.md`, `.github/workflows/ci.yml`
+  (workflows listed by file, so template-only workflows never ship),
+  `memory/roles.md`, `memory/standards.md`, `docs/CROG_ONBOARDING.md`,
+  `docs/ROUTINES.md`, `docs/SPEC.md`,
+  `docs/decisions/0001-rebuild-workflow.md`, `languages`. When the
+  bootstrap wizard (PBI-1.4, `BOOTSTRAP.md`) exists, it is added here.
+
+  **Stubs.** `bootstrap/stubs/` mirrors the output layout and holds the
+  clean starting version of each file that must not ship with this
+  repo's content: `README.md` (placeholders plus the after-bootstrap
+  steps: copy in a language pack, turn on branch protection including
+  any extra required checks, fill in placeholders, delete the steps),
+  `CHANGELOG.md`, `docs/BACKLOG.md`, `docs/NEXT_SESSION.md`,
+  `memory/context.md`, `memory/decisions.md`, `memory/project.md`,
+  `STATUS.md` (added 2026-10-26: the fixed-format status file the
+  product office's overview of all projects reads; its update rule is
+  an HTML comment at its top, not in `CLAUDE.md`). A
+  stub may not have the same path as a manifest entry or sit inside a
+  manifest directory (build error: ambiguous source).
+
+  **Version stamp.** The stub `CHANGELOG.md` contains the exact
+  placeholders `{{TEMPLATE_VERSION}}` and `{{TEMPLATE_COMMIT}}`; the
+  build replaces them with the release tag (e.g. `v2.1.0`) and the full
+  40-character commit SHA it was built from. That entry is the only link
+  back to this repo.
+
+  **Build.** `bootstrap/build.sh <out-dir> <version> <commit>` writes
+  the bootstrapper into `<out-dir>` (which must be empty or absent) and
+  exits non-zero with a clear message if: a manifest path is missing; a
+  stub overlaps a manifest path; `<version>` is not `vMAJOR.MINOR.PATCH`
+  or `<commit>` is not 40 hex characters; a `{{TEMPLATE_` placeholder
+  remains anywhere in the output; the output contains
+  `docs/RELEASE_NOTES.md` or anything under `bootstrap/`; or any output
+  file contains one of these exact strings: `trig_`, `(PR #`,
+  `PBI-[0-9]` (regex), `open question [0-9]` (regex). The output
+  contains exactly the manifest paths plus the stubs, nothing else.
+  Shipped files must therefore be self-contained: where they need to
+  refer to this repo's backlog or decisions, they link to this repo by
+  URL instead (`docs/ROUTINES.md` does not yet, and is fixed in its own
+  PR before the first release).
+
+  **Tests.** Tests for `build.sh` (including each failure case above)
+  run in a separate workflow, `.github/workflows/bootstrapper.yml`,
+  which is not in the manifest (the shipped `ci.yml` must not reference
+  `bootstrap/`, since bootstrapped projects have none). It runs on every
+  PR and push, and its check is added to the required checks on `main`
+  once it has run green once.
+
+  **Publish.** The same workflow, on a pushed tag `v*`: runs the tests,
+  builds, then makes the default branch of `factoincognito/ai-project-bootstrap`
+  match the build output exactly (files not in the output are deleted),
+  as one new commit per release (history kept there) with message
+  `Bootstrapper <version> from factoincognito/ai-project-template-v2@<commit>`,
+  and pushes the same tag there. If the bootstrap repo is empty, that
+  commit is its first. If the tag already exists there, the publish
+  fails rather than overwriting. It authenticates with the Actions
+  secret `BOOTSTRAP_PUSH_TOKEN`.
+
+  **Setup by Adam (cannot be done by an agent here).** Create
+  `factoincognito/ai-project-bootstrap` (public, empty, no README) and tick
+  "Template repository". Create a fine-grained token with access to that
+  repo only and permissions **Contents: read and write** and **Workflows:
+  read and write** (GitHub rejects pushes that add or change files in
+  `.github/workflows/` without the latter), and save it as the secret
+  `BOOTSTRAP_PUSH_TOKEN` in this repo. Fine-grained tokens expire: Adam
+  sets the expiry and renews it; an expired token makes the publish
+  fail visibly, nothing else breaks.
+
+  **Known limitation.** The shipped process docs (CLAUDE.md,
+  memory/roles.md and others) still name Adam as the product owner
+  throughout; making them product-owner-neutral is a
+  separate item ("De-Adamify", docs/NEXT_SESSION.md item 4).
+
+  **Done when.** Tagging `v2.1.0` publishes a bootstrapper whose file
+  list is exactly the manifest plus stubs, whose CHANGELOG names v2.1.0
+  and its commit, and from which "Use this template" creates a repo
+  with no template history.
+
 - **[DONE] PBI-1.11** (moved to the product office's backlog, where it is tracked; pinned by Adam, 2026-10-01; decided the same day) — Backlog visualiser: a way to see a project's `BACKLOG.md` as a backlog list and as a kanban board. It is a project of its own, bootstrapped from this template, and not a template feature, so it is tracked in the owner's private product office and not here. Nothing is built in this template.
 
 - **[DONE] PBI-1.14** (proposed 2026-10-01 by Clead from Adam's request; spec reviewed by Crog and intent approved by Adam in chat, 2026-10-01, with every open decision answered as recommended; recorded on PR #97; supersedes PBI-1.4 for new projects and absorbs PBI-1.8; built in slices S1-S19 (last: #174), to be tagged v2.4.0; the end-to-end runs are PBI-1.17) — Turn-key bootstrap script.
