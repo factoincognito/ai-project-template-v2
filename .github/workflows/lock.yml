@@ -97,6 +97,15 @@ jobs:
             post_status "$sha" pending "cannot read the pull requests of this commit"
             fail "cannot read the pull requests of commit $sha"
           fi
+          # the pull request of the event is judged though the lookup does not list it yet (a new one),
+          # but only when it is open and has this head: an event can be older than the pull request
+          if [ -n "$extra" ] && [ -n "$EVENT_HEAD_SHA" ] && ! grep -qx "$extra" <<<"$found"; then
+            if ! open_head="$(gh api "repos/$REPO/pulls/$extra" --jq 'select(.state == "open") | .head.sha')"; then
+              post_status "$sha" pending "cannot read pull request #$extra"
+              fail "cannot read pull request #$extra"
+            fi
+            [ "$open_head" = "$sha" ] || extra=""
+          fi
           prs="$(printf '%s\n%s\n' "$extra" "$found" | grep -E '^[0-9]+$' | sort -un || true)"
           if [ -z "$prs" ]; then
             echo "no open pull request for this head: nothing to set"

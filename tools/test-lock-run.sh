@@ -67,6 +67,10 @@ if [ "$method" = POST ]; then
   for f in "${fields[@]}"; do
     case "$f" in state=*) state="${f#state=}" ;; esac
   done
+  case "$state" in
+    pending | success | failure | error) ;;
+    *) echo "fake gh: HTTP 422 for POST $endpoint: state '$state'" >&2; exit 1 ;;
+  esac
   if [ -e "$FAKE/post-fails-$state" ]; then
     echo "fake gh: HTTP 500 for POST $endpoint" >&2
     exit 1
@@ -350,15 +354,46 @@ suite() {
   expect V "calls of gh" "$(calls)" ""
 
   # W: a pull_request event has its head in the payload: pending is posted without a read of the pull
-  # request, and a pull request that the lookup does not list yet (a new one) is judged all the same
+  # request when the lookup lists it
   new_case
-  lookup $H7 "[]"
+  lookup $H7 "[$(entry 7 open $H7)]"
   check_says 7 0 "success $H7 no rule of the merge is broken"
   run_block 7 $H7
   expect W "exit" "$(rc_zero)" zero
   expect W "states posted" "$(states)" pending,success
   expect W "pull requests checked" "$(checks)" 7
   expect W "reads of the pull request" "$(calls | grep -c 'pulls/7$' || true)" 0
+
+  # W2: the same event for a pull request that the lookup does not list yet (a new one): it is read,
+  # found open with this head, and judged
+  new_case
+  pr_json 7 open $H7
+  lookup $H7 "[]"
+  check_says 7 0 "success $H7 no rule of the merge is broken"
+  run_block 7 $H7
+  expect W2 "exit" "$(rc_zero)" zero
+  expect W2 "states posted" "$(states)" pending,success
+  expect W2 "pull requests checked" "$(checks)" 7
+
+  # W3: the pull request of the event has been closed since (the lookup does not list it): it is not
+  # judged, and the open pull request that shares the head is
+  new_case
+  pr_json 7 closed $H7
+  lookup $H7 "[$(entry 8 open $H7)]"
+  check_says 7 1 "failure $H7 PR #7 is not open"
+  check_says 8 0 "success $H7 no rule of the merge is broken"
+  run_block 7 $H7
+  expect W3 "exit" "$(rc_zero)" zero
+  expect W3 "states posted" "$(states)" pending,success
+  expect W3 "pull requests checked" "$(checks)" 8
+
+  # W4: the pull request of the event, not listed by the lookup, cannot be read: pending, then an error
+  new_case
+  lookup $H7 "[]"
+  run_block 7 $H7
+  expect W4 "exit" "$(rc_zero)" "non-zero (1)"
+  expect W4 "states posted" "$(states)" pending
+  expect W4 "pull requests checked" "$(checks)" ""
 
   # X: a pull_request event: pending first, then the verdict of the script, a failure included
   new_case
@@ -441,6 +476,11 @@ mutate "a tie goes to the last pull request" 's/-gt "\$worst_rank"/-ge "$worst_r
 mutate "the description not cut" '/worst_desc="\$\{worst_desc:0:140\}"/d'
 mutate "the check reads the list of the loop" 's/ <\/dev\/null//'
 mutate "the pull request number kept only without a head" 's/^( *)extra="\$PR_NUMBER"$/\1extra=""; [ -n "$EVENT_HEAD_SHA" ] || extra="$PR_NUMBER"/'
+mutate "the pull request of the event not read" 's/^( *)if \[ -n "\$extra" \] && \[ -n "\$EVENT_HEAD_SHA" \].*; then$/\1if false; then/'
+mutate "the pull request of the event not required open" 's/^( *)\[ "\$open_head" = "\$sha" \] \|\| extra=""$/\1true/'
+mutate "an unreadable pull request of the event not an error" 's/^( *)fail "cannot read pull request #\$extra"$/\1true/'
+mutate "pending not posted when the pull request of the event cannot be read" '/pending "cannot read pull request #\$extra"/d'
+mutate "no pull request left" '/^( *)if \[ "\$count" -eq 0 \]; then$/,/^( *)fi$/d'
 
 rm -f "$REAL"
 echo
