@@ -406,11 +406,13 @@ to fall out of a chat session.
     - (c) `CHANGELOG.md` names a PR as `#N`, which is the form it has; acuteping's `/pull/N)` match and its day grouping are not ported.
     - (d) Files with no review gate (§ 28 (1) (c)): `docs/BACKLOG.md`, `docs/BACKLOG-DONE.md`, `STATUS.md`, `CHANGELOG.md`, `docs/NEXT_SESSION.md` and `memory/`.
     - (e) The description check's code paths are those of `ci.yml`'s test-first check (`--code` and `--ignore`).
-    - (f) The suites are `tools/test-merge-pr.sh` and `tools/test-pr-description-check.sh`, wired into `scripts-test` under coverage and into the coverage gate; `pr-description.yml` runs the check as the `description` check, which is not a required check; the merge script refuses a merge while it is not green.
+    - (f) The suites are `tools/test-merge-pr.sh` and `tools/test-pr-description-check.sh`, wired into `scripts-test` under coverage and into the coverage gate; `pr-description.yml` runs the check as the `description` check, which is not a required check of `main`; the merge script requires a run of it on the head with the conclusion success, like `build` and `bootstrapper-test`, and refuses a merge without one.
     - (g) `RULES.md` L § 14: a session merges a PR here with the script and in no other way, as acuteping's L § 10.
   - Not ported: acuteping's reviewer scripts and runner variables. Not covered by the script: a force-push (PBI-1.85) and the `Review agent tokens:` comments (PBI-1.79).
   - Done when: the script and the check are on `main` with their tests, one real run on GitHub is green (L § 5 (1)), the tests show each refusal above, L § 14 is in `RULES.md`, and the PR that adds them is merged with the script.
   - Approved: Adam, 2026-12-18 05:07, "Do the port", to Clead's recommendation of 05:05 (port the script and the description check, and list edition PRs on the next PR that merges); (a) to (g) were put to him in chat at the start of the work.
+
+- **[NEXT] PBI-1.91** (follow-up of PBI-1.90; Clead, 2026-12-18) — The `.github/PULL_REQUEST_TEMPLATE.md` that ships with a bootstrapped project lacks the parts `pr-description-check.sh` demands of a code PR: "How tested", "What the reviewer should look at closely" and the session lines. PBI-1.90 ported the check without its tests of the template, because the shipped one fails them. Done when: the shipped template has those parts, `bootstrap/test-bootstrap-project.sh` pins them, and the check's tests of the template are added to `tools/test-pr-description-check.sh`. Whether a bootstrapped project also gets the check itself is a separate decision for Adam.
 
 ---
 

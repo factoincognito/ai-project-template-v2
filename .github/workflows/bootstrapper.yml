@@ -20,7 +20,9 @@
 #   the tests of the shared test-first check
 #   (tools/test-require-test-change.sh), of the STATUS.md format check
 #   (tools/test-check-status.sh) and of the Rules edition check
-#   (tools/test-check-rules-edition.sh) on ubuntu, and the tests of the
+#   (tools/test-check-rules-edition.sh), of the merge script
+#   (tools/test-merge-pr.sh) and of the PR description check
+#   (tools/test-pr-description-check.sh; PBI-1.90) on ubuntu, and the tests of the
 #   bootstrap script (bootstrap/test-bootstrap-project.sh) on ubuntu,
 #   ubuntu with GNU bash 3.2.57 built from source (PBI-1.26; the cache of
 #   that build is saved by bash32-cache.yml) and Windows (Git for Windows
@@ -146,6 +148,10 @@ jobs:
         run: bash bootstrap/coverage.sh run "$RUNNER_TEMP/coverage-results" check-rules-edition tools/test-check-rules-edition.sh
       - name: Test e2e-check.sh
         run: bash bootstrap/coverage.sh run "$RUNNER_TEMP/coverage-results" e2e-check bootstrap/test-e2e-check.sh
+      - name: Test the merge script
+        run: bash bootstrap/coverage.sh run "$RUNNER_TEMP/coverage-results" merge-pr tools/test-merge-pr.sh
+      - name: Test the PR description check
+        run: bash bootstrap/coverage.sh run "$RUNNER_TEMP/coverage-results" pr-description-check tools/test-pr-description-check.sh
       - name: Upload the line coverage of these suites
         uses: actions/upload-artifact@v7
         with:
@@ -330,7 +336,7 @@ jobs:
         # Also when the download failed: the gate then names what is
         # missing. Not when the tests were skipped.
         if: always() && needs.changes.outputs.needed == 'true'
-        run: bash bootstrap/coverage.sh gate 80 coverage-results build-and-publish require-test-change check-status check-rules-edition e2e-check bootstrap-project-1-of-4 bootstrap-project-2-of-4 bootstrap-project-3-of-4 bootstrap-project-4-of-4
+        run: bash bootstrap/coverage.sh gate 80 coverage-results build-and-publish require-test-change check-status check-rules-edition e2e-check merge-pr pr-description-check bootstrap-project-1-of-4 bootstrap-project-2-of-4 bootstrap-project-3-of-4 bootstrap-project-4-of-4
 
   packs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')

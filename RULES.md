@@ -70,3 +70,9 @@ Adopted: (1) Adam, 2026-10-01, `memory/decisions.md`, and 2026-10-26, recorded i
 L § 13 Newcomer pre-check
 (1) Before each human end-to-end run, Clead runs the newcomer pre-check on the commit to be released, in accordance with the local process `docs/NEWCOMER_PRECHECK.md`. It does not replace the human run.
 Adopted: Adam, 2026-10-29, on Clead's recommendation, `docs/BACKLOG.md` PBI-1.30; the persona Adam's, confirmed 2026-10-29, `docs/NEWCOMER_PRECHECK.md`
+
+L § 14 Merge script
+(1) A session merges a PR here with `.github/scripts/merge-pr.sh` and in no other way; the script is the way of Process P-4 § 2 (4). It refuses, and the session handles the refusal under Process P-5, not by merging by hand.
+(2) `.github/workflows/pr-description.yml` runs `.github/scripts/pr-description-check.sh` on each PR as the check `description`. It is not a required check of `main` (L § 7 (2)); the script requires a run of it on the head, with the conclusion success, like `build` and `bootstrapper-test`.
+(3) The script asks a Rules edition PR (L § 8 (2)) for no claim and no changelog lines of earlier PRs, and, as L § 8 (3) has it, for no review; its checks, trailers and description's session link and ID stay. The next PR that merges lists it in `CHANGELOG.md`.
+Adopted: Adam, 2026-12-18 05:07, "Do the port", to Clead's recommendation of 05:05, `docs/BACKLOG.md` PBI-1.90, product office PO-226, after the incremental audit of 2026-12-18; wording by Clead under § 3 (4)

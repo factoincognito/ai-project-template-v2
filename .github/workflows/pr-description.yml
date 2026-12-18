@@ -1,0 +1,43 @@
+name: PR description
+
+# Checks that the description of a pull request has the parts Process P-2 § 3 and § 4 (5) ask
+# of it (.github/scripts/pr-description-check.sh; its tests run in the Bootstrapper workflow,
+# tools/test-pr-description-check.sh). Ported from acuteping (PBI-1.90). Template-only: this file
+# is not in bootstrap/manifest.txt and never ships. The check is named `description`, which
+# .github/scripts/merge-pr.sh reads: it refuses a merge while the check is not green. It is not a
+# required check of main (RULES.md L § 7 (2)).
+#
+# `edited` is in the list because a description can be changed after the last push. The check
+# reads the title, the branch and the body only through env: they are text of a user and never go
+# into a command line.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+# A new push to a pull request (opened, synchronize) cancels the queued or running run for an
+# older head of that pull request. An edited or reopened run has a group of its own run and
+# cancels nothing, so a head keeps every check run it got and merge-pr.sh finds no cancelled one
+# on it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ (github.event.action == 'opened' || github.event.action == 'synchronize') && 'head' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action == 'opened' || github.event.action == 'synchronize') }}
+
+jobs:
+  description:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the description
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bash .github/scripts/pr-description-check.sh
