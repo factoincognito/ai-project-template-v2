@@ -1733,20 +1733,75 @@ d=$(new_case check-checks-unreadable)
 : >"$d/checks-fails"
 expect_check "--check refuses when the check runs of the head cannot be read" "$d" 1 failure "cannot read the check runs"
 
-# what it leaves out: the rules about the session link, the message file and the session ID, and the
-# rule that every check run of the head is green (the required checks of main cover that)
+# what it leaves out: the rules about the session link, the message file and the session ID. It does
+# not leave out the rule on the check runs of the head (PBI-1.95): `description` and the `pack-*`
+# runs are not required checks of main, so the lock judges them as the merge does.
 
-d=$(new_case check-build-failing)
-set_checks "$d/checks-1.json" 2 build completed failure bootstrapper-test completed failure
-expect_check "--check does not judge failing check runs of the head" "$d" 0 success ""
+# runs_case <id> <description> <exit code> <state> <phrase of the error output, or ""> <merge: refused|merged> <set_checks arguments after the file and the total...>:
+# a PR with a good verdict whose head has exactly these check runs (the `description` run is added
+# green unless it is named or NO_DESCRIPTION_RUN=1 is set). --check gives the wanted exit code and
+# state, and the merge of the same PR is refused or merges as the last word says, so that the two
+# cannot differ on a check run.
+runs_case() {
+  local id="$1" name="$2" want_rc="$3" want_state="$4" phrase="$5" merge="$6" g
+  shift 6
+  g=$(gated_case "runs-$id")
+  set_checks "$g/checks-1.json" "$(($# / 3))" "$@"
+  expect_check "--check, check runs of the head: $name" "$g" "$want_rc" "$want_state" "$phrase"
+  run_helper "$g"
+  if [ "$merge" = refused ] && [ "$rc" = 1 ] && [ ! -e "$g/put.args" ]; then
+    ok "the merge agrees: refused ($name)"
+  elif [ "$merge" = merged ] && [ "$rc" = 0 ] && [ -e "$g/put.args" ]; then
+    ok "the merge agrees: merged ($name)"
+  else
+    bad "the merge agrees: $merge ($name) (exit $rc; PUT recorded: $([ -e "$g/put.args" ] && echo yes || echo no))" "$err"
+  fi
+}
+
+BS="build completed success bootstrapper-test completed success"
+# shellcheck disable=SC2086 # $BS is three words each, on purpose
+runs_case description-failed "description failed" 1 failure "not completed with the conclusion success" refused $BS description completed failure
+# shellcheck disable=SC2086
+runs_case description-cancelled "description cancelled" 1 failure "description (completed, cancelled)" refused $BS description completed cancelled
+# shellcheck disable=SC2086
+runs_case description-skipped "description skipped (a required check must be success)" 1 failure "description (completed, skipped)" refused $BS description completed skipped
+# shellcheck disable=SC2086
+runs_case description-running "description not completed" 3 pending "description (in_progress)" refused $BS description in_progress ''
+# shellcheck disable=SC2086
+NO_DESCRIPTION_RUN=1 runs_case description-missing "description has no run yet" 3 pending "description (no run yet)" refused $BS
+# shellcheck disable=SC2086
+runs_case pack-failed "a pack job failed" 1 failure "pack-web (completed, failure)" refused $BS pack-web completed failure
+# shellcheck disable=SC2086
+runs_case pack-cancelled "a pack job cancelled" 1 failure "pack-web (completed, cancelled)" refused $BS pack-web completed cancelled
+# shellcheck disable=SC2086
+runs_case pack-neutral "a pack job neutral" 1 failure "pack-web (completed, neutral)" refused $BS pack-web completed neutral
+# shellcheck disable=SC2086
+runs_case pack-skipped "a pack job skipped by design" 0 success "" merged $BS pack-web completed skipped
+# shellcheck disable=SC2086
+runs_case pack-green "a pack job green" 0 success "" merged $BS pack-web completed success
+# shellcheck disable=SC2086
+runs_case pack-running "a pack job not completed" 3 pending "pack-web (in_progress)" refused $BS pack-web in_progress ''
+# shellcheck disable=SC2086
+runs_case other-failed "a run of any other name failed" 1 failure "e2e (completed, failure)" refused $BS e2e completed failure
+runs_case build-failed "required checks failed" 1 failure "build (completed, failure)" refused build completed failure bootstrapper-test completed failure
+runs_case build-skipped "a required check skipped" 1 failure "build (completed, skipped)" refused build completed skipped bootstrapper-test completed success
+# shellcheck disable=SC2086
+runs_case reason-beats-pending "a failed run beats a run that is not completed" 1 failure "description (completed, failure)" refused $BS description completed failure pack-web in_progress ''
+# shellcheck disable=SC2086
+runs_case lock-left-out "failed and cancelled runs of the lock are left out" 0 success "" merged $BS lock-run completed failure lock completed cancelled
 
 d=$(new_case check-no-runs)
 set_checks "$d/checks-1.json" 0
-expect_check "--check does not ask for a check run on the head" "$d" 0 success ""
+expect_check "--check, check runs of the head: no run at all is pending, each required check named" "$d" 3 pending "build (no run yet)"
+if has "$err" "bootstrapper-test (no run yet)" && has "$err" "description (no run yet)"; then ok "no run at all names all three required checks"; else bad "no run at all names all three required checks" "$err"; fi
+run_helper "$d"
+if [ "$rc" = 1 ] && [ ! -e "$d/put.args" ]; then ok "the merge agrees: refused (no run at all)"; else bad "the merge agrees: refused (no run at all)" "$err"; fi
 
-d=$(new_case check-required-missing)
-NO_DESCRIPTION_RUN=1 set_checks "$d/checks-1.json" 1 build completed success
-expect_check "--check does not ask for the required checks to have run" "$d" 0 success ""
+d=$(gated_case check-required-missing-verdict-early)
+NO_DESCRIPTION_RUN=1 set_checks "$d/checks-1.json" 2 build completed success bootstrapper-test completed success
+set_comments "$d" "$GOOD_VERDICT" '2026-12-07T09:59:00Z'
+expect_check "the time of the verdict is not judged while a required check has no run yet" "$d" 3 pending "description (no run yet)"
+if [ "$(error_lines)" = 0 ]; then ok "a required check with no run yet is not a refusal: no error line"; else bad "a required check with no run yet is not a refusal: no error line" "$err"; fi
 
 # what it prints
 

@@ -10,11 +10,12 @@
 #   --check         reads the PR as for a merge and merges nothing (PBI-1.93, the lock): it needs
 #                   no --session-link, --message-file or CLAUDE_CODE_SESSION_ID and refuses them,
 #                   --co-author, --expect-head and --dry-run, and it leaves out the rules on those
-#                   three and the rule that every check run of the head is green (main requires
-#                   its checks itself). It prints each reason as an `error:` line on stderr and one
-#                   line on stdout, `<state> <head SHA or -> <description of at most 140
-#                   characters>`, state success (exit 0), failure (exit 1) or pending (exit 3: a
-#                   check run of the head is not completed and no rule is broken)
+#                   three. It judges the check runs of the head as a merge does (PBI-1.95), the
+#                   `description` and `pack-*` runs, which main does not require, included. It prints
+#                   each reason as an `error:` line on stderr and one line on stdout, `<state> <head
+#                   SHA or -> <description of at most 140 characters>`, state success (exit 0),
+#                   failure (exit 1) or pending (exit 3: no rule is broken, but a check run of the
+#                   head is not completed or a required check has no run yet)
 #   --session-link  the link of the session that merges (https://claude.ai/code/session_<id>)
 #   --message-file  the body of the squash message, without trailers; it must not be empty and
 #                   must not hold a Session-ID:, Claude-Session: or Co-Authored-By: line
@@ -415,17 +416,22 @@ if [ "$pr_ok" = 1 ] && [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
 
   # A run is fine when it is completed with success, or with skipped when it is not a required
   # check (the Bootstrapper and pack jobs skip by design); any other run is listed.
-  # With --check, a run that is not completed makes the result pending, and the rules on the state
-  # of the runs are left out (main requires its checks itself).
+  # With --check (PBI-1.95) the same rules judge the runs, so that `description` and the `pack-*`
+  # jobs, which main does not require, are judged here too. One difference: a run that is not
+  # completed, and a required check that has no run yet, make the result pending and not a refusal,
+  # because the lock is set again when the run completes. A completed run that is not fine refuses.
   pending=""
+  required_json="$(printf '%s\n' "${required_checks[@]}" | jq -R . | jq -sc .)"
+  # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
+  not_success="$(jq -r --argjson req "$required_json" --argjson chk "$check" 'select((.status != "completed" and $chk == 0) or (.status == "completed" and .conclusion != "success" and ((.conclusion == "skipped" and ((.name as $n | $req | index($n)) == null)) | not))) | "\(.name) (\(.status), \(.conclusion // "no conclusion"))"' "$runs" | paste -sd';' - | sed 's/;/; /g')"
+  [ "$check" = 1 ] || [ -s "$runs" ] || reasons+=("no check run on the head ${head:0:7}")                                                                                                                              # rule: checks-none
+  [ -z "$not_success" ] || reasons+=("check runs on the head ${head:0:7} that are not completed with the conclusion success (skipped is accepted for a check that is not required): $not_success") # rule: checks-state
   if [ "$check" = 1 ]; then
     pending="$(jq -r 'select(.status != "completed") | "\(.name) (\(.status))"' "$runs" | paste -sd';' - | sed 's/;/; /g')"
+    for req in "${required_checks[@]}"; do
+      jq -e --arg n "$req" 'select(.name == $n)' "$runs" >/dev/null 2>&1 || pending="${pending:+$pending; }$req (no run yet)"
+    done
   else
-    required_json="$(printf '%s\n' "${required_checks[@]}" | jq -R . | jq -sc .)"
-    # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
-    not_success="$(jq -r --argjson req "$required_json" 'select(.status != "completed" or (.conclusion != "success" and ((.conclusion == "skipped" and ((.name as $n | $req | index($n)) == null)) | not))) | "\(.name) (\(.status), \(.conclusion // "no conclusion"))"' "$runs" | paste -sd';' - | sed 's/;/; /g')"
-    [ -s "$runs" ] || reasons+=("no check run on the head ${head:0:7}")                                                                                                                              # rule: checks-none
-    [ -z "$not_success" ] || reasons+=("check runs on the head ${head:0:7} that are not completed with the conclusion success (skipped is accepted for a check that is not required): $not_success") # rule: checks-state
     if [ -s "$runs" ]; then
       for req in "${required_checks[@]}"; do
         jq -e --arg n "$req" 'select(.name == $n)' "$runs" >/dev/null 2>&1 || reasons+=("no run of the required check $req on the head ${head:0:7}") # rule: checks-required
