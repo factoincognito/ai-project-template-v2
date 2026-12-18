@@ -187,6 +187,7 @@ if pr_json="$(gh api "repos/$repo/pulls/$pr" 2>&1)" && jq -e 'type == "object"' 
   head="$(jq -r '.head.sha // ""' <<<"$pr_json")"
   head_ref="$(jq -r '.head.ref // ""' <<<"$pr_json")"
   pr_commits="$(jq -r '.commits // ""' <<<"$pr_json")"
+  author="$(jq -r '.user.login? // ""' <<<"$pr_json" 2>/dev/null)"
 else
   reasons+=("cannot read PR #$pr of $repo: $pr_json") # rule: pr-read
 fi
@@ -304,39 +305,51 @@ if [ "$pr_ok" = 1 ]; then
       [[ "$first_files" =~ ^[0-9]+$ ]] || reasons+=("cannot read the first commit ${first_sha:0:7} of PR #$pr: $first_json")                                                                                                        # rule: claim-read
       [ "$first_files" = 0 ] || ! [[ "$first_files" =~ ^[0-9]+$ ]] || reasons+=("the first commit ${first_sha:0:7} of PR #$pr holds $first_files file(s): the PR was not claimed first with an empty commit (Process P-2 § 4 (1))") # rule: claim-first
     fi
-
-    # The claim marker: the title carried [claim] at some time (Process P-2 § 4 (3)). A PR opened with
-    # that marker and renamed to drop it has a "renamed" event whose old title starts with it; a PR
-    # whose title never had it has none. Every page of the timeline is read; a page that cannot be
-    # read, or a timeline too long to read, refuses (the rule fails closed).
-    claimed_title=0
-    timeline_ok=1
-    page=1
-    while :; do
-      if ! resp="$(gh api "repos/$repo/issues/$pr/timeline?per_page=100&page=$page" 2>&1)" || ! jq -e 'type == "array"' >/dev/null 2>&1 <<<"$resp"; then
-        reasons+=("cannot read the timeline of PR #$pr (page $page), so its title history cannot be checked: $resp") # rule: timeline-read
-        timeline_ok=0
-        break
-      fi
-      # The count must be a number: a page whose entries have another shape makes jq fail, and an
-      # empty answer is not "no rename" (it would pass for a rename from [claim] on the next line).
-      renames="$(jq '[.[] | select(.event == "renamed" and ((.rename.from // "") | startswith("[claim]")))] | length' <<<"$resp" 2>&1)"
-      if ! [[ "$renames" =~ ^[0-9]+$ ]]; then
-        reasons+=("cannot read the rename events of the timeline of PR #$pr (page $page), so its title history cannot be checked: $renames") # rule: timeline-read
-        timeline_ok=0
-        break
-      fi
-      [ "$renames" = 0 ] || claimed_title=1
-      [ "$(jq 'length' <<<"$resp")" -ge 100 ] || break
-      page=$((page + 1))
-      if [ "$page" -gt 30 ]; then
-        reasons+=("the timeline of PR #$pr went on for 30 pages; stopped reading, so its title history cannot be checked") # rule: timeline-cap
-        timeline_ok=0
-        break
-      fi
-    done
-    [ "$timeline_ok" = 0 ] || [ "$claimed_title" = 1 ] || reasons+=("the title of PR #$pr never started with [claim]: the PR was not opened as a claim (Process P-2 § 4 (3))") # rule: claim-title
   fi
+
+  # The timeline, every page (a page that cannot be read, or a timeline too long to read, refuses:
+  # the rules fail closed). It is read for every PR, a Rules edition PR included, for two things:
+  #  - the claim marker: the title carried [claim] at some time (Process P-2 § 4 (3)). A PR opened
+  #    with that marker and renamed to drop it has a "renamed" event whose old title starts with it;
+  #    a PR whose title never had it has none. An edition PR is not asked for it.
+  #  - a force-push: a "head_ref_force_pushed" event means the head of the branch was rewritten
+  #    (Process P-2 § 7 (2): a pushed branch is never rebased or force-pushed).
+  claimed_title=0
+  force_pushed=0
+  timeline_ok=1
+  page=1
+  while :; do
+    if ! resp="$(gh api "repos/$repo/issues/$pr/timeline?per_page=100&page=$page" 2>&1)" || ! jq -e 'type == "array"' >/dev/null 2>&1 <<<"$resp"; then
+      reasons+=("cannot read the timeline of PR #$pr (page $page), so its history cannot be checked: $resp") # rule: timeline-read
+      timeline_ok=0
+      break
+    fi
+    # The counts must be numbers: a page whose entries have another shape makes jq fail, and an
+    # empty answer is not "no rename" (it would pass for a rename from [claim] on the next line).
+    renames="$(jq '[.[] | select(.event == "renamed" and ((.rename.from // "") | startswith("[claim]")))] | length' <<<"$resp" 2>&1)"
+    if ! [[ "$renames" =~ ^[0-9]+$ ]]; then
+      reasons+=("cannot read the rename events of the timeline of PR #$pr (page $page), so its history cannot be checked: $renames") # rule: timeline-read
+      timeline_ok=0
+      break
+    fi
+    [ "$renames" = 0 ] || claimed_title=1
+    forces="$(jq '[.[] | select(.event == "head_ref_force_pushed")] | length' <<<"$resp" 2>&1)"
+    if ! [[ "$forces" =~ ^[0-9]+$ ]]; then
+      reasons+=("cannot read the force-push events of the timeline of PR #$pr (page $page): $forces") # rule: timeline-read
+      timeline_ok=0
+      break
+    fi
+    [ "$forces" = 0 ] || force_pushed=1
+    [ "$(jq 'length' <<<"$resp")" -ge 100 ] || break
+    page=$((page + 1))
+    if [ "$page" -gt 30 ]; then
+      reasons+=("the timeline of PR #$pr went on for 30 pages; stopped reading, so its history cannot be checked") # rule: timeline-cap
+      timeline_ok=0
+      break
+    fi
+  done
+  [ "$force_pushed" = 0 ] || reasons+=("the head of PR #$pr was force-pushed (the timeline has a head_ref_force_pushed event): a pushed branch is never rebased or force-pushed (Process P-2 § 7 (2))") # rule: force-push
+  [ "${edition:-0}" = 1 ] || [ "$timeline_ok" = 0 ] || [ "$claimed_title" = 1 ] || reasons+=("the title of PR #$pr never started with [claim]: the PR was not opened as a claim (Process P-2 § 4 (3))") # rule: claim-title
 fi
 
 # ---------- the check runs of the head, all pages ----------
@@ -446,9 +459,36 @@ if [ "$pr_ok" = 1 ] && [ "${edition:-0}" = 0 ]; then
   fi
 fi
 
-# ---------- the approval, when the PR changes more than the records files ----------
+# ---------- STATUS.md: "Last update" is not older than the claim (Process P-9 § 6 (4)) ----------
 
-if [ "$pr_ok" = 1 ] && [ -n "${gated:-}" ]; then
+# A PR that changes STATUS.md (by either name of a rename) leaves it, at its head, with a line
+# "Last update: YYYY-MM-DD" whose date is not before the day of its first commit, the claim. A line
+# that is missing, malformed or unreadable refuses. The date is compared as written, with no
+# time zone: a date written in the zone of the session is never earlier than the UTC date of the
+# commit in the zones east of UTC where this template's sessions run.
+if [ "$pr_ok" = 1 ] && [ "${files_ok:-0}" = 1 ] && jq -s -e 'any(.[]; .filename == "STATUS.md" or .previous_filename == "STATUS.md")' "$files" >/dev/null 2>&1; then
+  claim_day="$(jq -rs 'map(.commit.committer.date // empty) | min // empty' "${commits:-/dev/null}" 2>/dev/null | head -n 1)"
+  claim_day="${claim_day:0:10}"
+  if ! [[ "$claim_day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    reasons+=("cannot read the date of the first commit of PR #$pr, so the Last update of STATUS.md cannot be checked (got: ${claim_day:-none})") # rule: status-date
+  elif st_json="$(gh api "repos/$repo/contents/STATUS.md?ref=$head" 2>&1)" &&
+    st_b64="$(jq -er 'select(.encoding == "base64") | .content' <<<"$st_json" 2>/dev/null)" &&
+    st_text="$(tr -d '\n' <<<"$st_b64" | base64 -d 2>/dev/null)" && [ -n "$st_text" ]; then
+    last_update="$(sed -n 's/^Last update: \([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\)[[:space:]]*$/\1/p' <<<"$st_text" | head -n 1)"
+    if [ -z "$last_update" ]; then
+      reasons+=("STATUS.md at the head has no line 'Last update: YYYY-MM-DD'") # rule: status-line
+    elif [[ "$last_update" < "$claim_day" ]]; then
+      reasons+=("STATUS.md at the head says Last update: $last_update, before $claim_day, the day PR #$pr was claimed: a PR that changes it sets the date (Process P-9 § 6 (4))") # rule: status-update
+    fi
+  else
+    reasons+=("cannot read STATUS.md at the head ${head:0:7}: ${st_json:-no answer}") # rule: status-read
+  fi
+fi
+
+# ---------- the comments of the PR, and the approval when it changes more than the records files ----------
+
+if [ "$pr_ok" = 1 ]; then
+  [ -n "$author" ] || reasons+=("cannot read the account that opened PR #$pr, so its comments cannot be judged") # rule: author
   cmts="$work/comments.jsonl"
   : >"$cmts"
   cmts_ok=1
@@ -468,10 +508,27 @@ if [ "$pr_ok" = 1 ] && [ -n "${gated:-}" ]; then
       break
     fi
   done
-  if [ "$cmts_ok" = 1 ]; then
+  # Every comment of the account that opened the PR names the session by link and ID (Process P-2
+  # § 4 (5)); comments of other accounts, and comments with no account, are not asked for it.
+  if [ "$cmts_ok" = 1 ] && [ -n "$author" ]; then
+    bare="$(jq -s -r --arg a "$author" --arg link "$link_re" --arg uuid "$uuid_re" '[.[] | select((.user.login? // "") == $a) | select(((.body // "") | test($link)) and ((.body // "") | test($uuid)) | not)] | length' "$cmts" 2>&1)"
+    if ! [[ "$bare" =~ ^[0-9]+$ ]]; then
+      reasons+=("cannot judge the comments of PR #$pr: $bare") # rule: comments-judge
+    else
+      [ "$bare" = 0 ] || reasons+=("$bare comment(s) of the account $author on PR #$pr hold no session link or no session ID in UUID form (Process P-2 § 4 (5))") # rule: comment-session
+    fi
+  fi
+  if [ "$cmts_ok" = 1 ] && [ -n "${gated:-}" ]; then
     verdict="$(jq -s -c '[.[] | select((.body // "") | startswith("Crog review:"))] | sort_by(.created_at) | last // empty' "$cmts")"
     [ -n "$verdict" ] || reasons+=("PR #$pr changes files that need a review ($gated) and has no Crog review: comment") # rule: verdict-none
     if [ -n "$verdict" ]; then
+      # Every earlier verdict has a threat model too (Process P-3 § 3 (1)), not only the latest.
+      no_threat="$(jq -s -r '[.[] | select((.body // "") | startswith("Crog review:"))] | sort_by(.created_at) | .[:-1] | map(select((.body // "") | test("threat model"; "i") | not)) | length' "$cmts" 2>&1)"
+      if ! [[ "$no_threat" =~ ^[0-9]+$ ]]; then
+        reasons+=("cannot judge the earlier Crog review: comments of PR #$pr: $no_threat") # rule: verdict-threat-judge
+      else
+        [ "$no_threat" = 0 ] || reasons+=("$no_threat earlier Crog review: comment(s) of PR #$pr hold no statement of the threat model (Process P-3 § 3 (1))") # rule: verdict-threat-earlier
+      fi
       vbody="$(jq -r '.body' <<<"$verdict")"
       vtime="$(jq -r '.created_at // ""' <<<"$verdict")"
       case "$vbody" in "Crog review: APPROVE"*) ;; *) reasons+=("the latest Crog review: comment of PR #$pr is not an APPROVE") ;; esac # rule: verdict-approve

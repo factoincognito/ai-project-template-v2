@@ -7,9 +7,11 @@ A bootstrapped project records the tag it was built from.
 ## [Unreleased]
 
 ### Added
+- `tools/merge-main.sh`, which merges main into a branch with the session's trailers on the merge commit, with its tests (`tools/test-merge-main.sh`) wired into the Bootstrapper workflow; `.github/scripts/merge-pr.sh` refuses a PR with a force-pushed head, an earlier verdict without a threat model, a comment of the author's account without session link and ID, or a `STATUS.md` whose "Last update" is before the day of the claim (PBI-1.92)
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- Backlog: PBI-1.92, the mechanisms for the audit findings that the merge script does not yet prevent, specified (#570)
 - Backlog: PBI-1.90 marked done and moved to `docs/BACKLOG-DONE.md` (#569)
 - Backlog: PBI-1.10 marked done and moved to `docs/BACKLOG-DONE.md` (#568)
 - Backlog: PBI-1.90 added, the port of acuteping's merge script and PR description check (#566)

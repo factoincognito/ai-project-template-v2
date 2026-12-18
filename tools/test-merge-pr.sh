@@ -77,6 +77,9 @@ case "$path" in
   repos/*/*/contents/CHANGELOG.md)
     if [ -f "$d/changelog-fails" ]; then echo '{"message":"Not Found"}'; exit 1; fi
     cat "$d/changelog-contents.json" ;;
+  repos/*/*/contents/STATUS.md)
+    if [ -f "$d/status-fails" ]; then echo '{"message":"Not Found"}'; exit 1; fi
+    cat "$d/status-contents.json" ;;
   repos/*/*/pulls/*/commits)
     if [ -f "$d/commits-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
     if [ -f "$d/commits-$page.json" ]; then cat "$d/commits-$page.json"; else echo '[]'; fi ;;
@@ -144,7 +147,7 @@ good_commit_msg() {
 # set_pr <dir> <state> <draft> <title> <body>
 set_pr() {
   jq -n --arg state "$2" --argjson draft "$3" --arg title "$4" --arg body "$5" --arg head "$HEAD_SHA" --arg tm "$TEST_MERGE_SHA" \
-    '{number:7,state:$state,draft:$draft,merged:false,title:$title,body:$body,commits:2,merge_commit_sha:$tm,head:{sha:$head,ref:"ci/the-thing"}}' >"$1/pr.json"
+    '{number:7,state:$state,draft:$draft,merged:false,title:$title,body:$body,commits:2,merge_commit_sha:$tm,head:{sha:$head,ref:"ci/the-thing"},user:{login:"author-a"}}' >"$1/pr.json"
 }
 
 # set_test_merge <dir> <parent sha>...: the commit that GitHub's test merge of the PR made (the
@@ -267,6 +270,24 @@ set_comments() {
     shift 2
   done
   printf '%s\n' "$arr" >"$d/comments-1.json"
+}
+
+# set_comments_by <dir> then triples <body> <created_at> <login>: issue comments with their authors
+set_comments_by() {
+  local d="$1" arr='[]'
+  shift
+  while [ $# -gt 0 ]; do
+    arr=$(jq -c --arg b "$1" --arg t "$2" --arg u "$3" '. + [{body:$b,created_at:$t,user:{login:$u}}]' <<<"$arr")
+    shift 3
+  done
+  printf '%s\n' "$arr" >"$d/comments-1.json"
+}
+
+# set_status <dir> <line>: the STATUS.md of the head, with <line> as its "Last update" line
+set_status() {
+  local text
+  text=$(printf '# Status\n\n%s\n\n## Phase\nx\n' "$2")
+  jq -n --arg c "$(printf '%s\n' "$text" | base64 | tr -d '\n')" '{encoding:"base64",content:$c}' >"$1/status-contents.json"
 }
 
 GOOD_VERDICT="$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: APPROVE' yes yes yes)"
@@ -1019,6 +1040,7 @@ expect_refused "a PR that changes a workflow and has no verdict is refused" "$d"
 
 d=$(new_case gate-records-only)
 set_files "$d" docs/BACKLOG.md STATUS.md CHANGELOG.md memory/decisions.md docs/NEXT_SESSION.md
+set_status "$d" 'Last update: 2026-12-07'
 expect_merged "a PR that changes only records files needs no verdict" "$d"
 
 d=$(new_case gate-backlog-done)
@@ -1374,6 +1396,153 @@ d=$(new_case expect-head-no-value)
 out=$(cd "$d" && env FAKE_DIR="$d" PATH="$tmp/fakebin:$PATH" CLAUDE_CODE_SESSION_ID="$DEFAULT_SID" bash "$HELPER" 7 --session-link "$LINK" --message-file "$d/message.txt" --expect-head 2>"$d/stderr")
 rc=$?
 if [ "$rc" = 2 ] && has "$(cat "$d/stderr")" "--expect-head needs a value"; then ok "--expect-head with no value is a usage error (exit 2)"; else bad "--expect-head with no value is a usage error (exit 2) (exit $rc)" "$(cat "$d/stderr")"; fi
+
+# ---------- PBI-1.92 (a): a force-push is refused (P-2 § 7 (2)) ----------
+
+d=$(new_case force-push)
+set_timeline "$d" 1 renamed "[claim] $GOOD_TITLE" "$GOOD_TITLE" head_ref_force_pushed "" ""
+expect_refused "a PR whose head was force-pushed is refused" "$d" "force-pushed"
+
+d=$(new_case force-push-page-2)
+python3 -I - "$d" <<'PY'
+import json, sys
+d = sys.argv[1]
+json.dump([{"event": "renamed", "rename": {"from": "[claim] feat(calc): add the thing", "to": "feat(calc): add the thing"}}] + [{"event": "commented"} for _ in range(99)], open(d + "/timeline-1.json", "w"))
+json.dump([{"event": "head_ref_force_pushed"}], open(d + "/timeline-2.json", "w"))
+PY
+expect_refused "a force-push on the second page of the timeline is found" "$d" "force-pushed"
+
+d=$(new_case force-push-other-events)
+set_timeline "$d" 1 renamed "[claim] $GOOD_TITLE" "$GOOD_TITLE" head_ref_deleted "" "" head_ref_restored "" "" committed "" ""
+expect_merged "other branch events are not a force-push" "$d"
+
+d=$(edition_case force-push-edition)
+set_timeline "$d" 1 head_ref_force_pushed "" ""
+expect_refused "a Rules edition PR whose head was force-pushed is refused too" "$d" "force-pushed"
+
+d=$(edition_case edition-timeline-unreadable)
+: >"$d/timeline-fails"
+expect_refused "an edition PR whose timeline cannot be read is refused" "$d" "cannot read the timeline"
+
+# ---------- PBI-1.92 (b): every verdict holds a threat model (P-3 § 3 (1)) ----------
+
+d=$(new_case gate-earlier-no-threat)
+set_files "$d" src/main.ts
+set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: CHANGES NEEDED' yes yes no)" '2026-12-07T10:01:00Z' "$GOOD_VERDICT" "$AFTER_CI"
+expect_refused "an earlier verdict without a threat model is refused although the latest has one" "$d" "threat model"
+
+d=$(new_case gate-earlier-no-threat-count)
+set_files "$d" src/main.ts
+set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: CHANGES NEEDED' yes yes no)" '2026-12-07T10:01:00Z' "$GOOD_VERDICT" "$AFTER_CI"
+run_helper "$d"
+if [ "$(error_lines)" = 1 ]; then ok "one earlier verdict without a threat model is one reason"; else bad "one earlier verdict without a threat model is one reason (error lines $(error_lines))" "$err"; fi
+
+d=$(new_case gate-latest-no-threat-once)
+set_files "$d" src/main.ts
+set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: APPROVE' yes yes no)" "$AFTER_CI"
+run_helper "$d"
+if [ "$(error_lines)" = 1 ]; then ok "a latest verdict without a threat model is one reason, not two"; else bad "a latest verdict without a threat model is one reason, not two (error lines $(error_lines))" "$err"; fi
+
+d=$(new_case gate-all-threat)
+set_files "$d" src/main.ts
+set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: CHANGES NEEDED' yes yes yes)" '2026-12-07T10:01:00Z' "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: CHANGES NEEDED' yes yes yes)" '2026-12-07T10:02:00Z' "$GOOD_VERDICT" "$AFTER_CI"
+expect_merged "verdicts that all hold a threat model merge" "$d"
+
+# ---------- PBI-1.92 (c): the author's comments name the session (P-2 § 4 (5)) ----------
+
+d=$(new_case author-comment-none)
+set_comments_by "$d" 'Merging now.' '2026-12-07T10:20:00Z' author-a
+expect_refused "a comment of the author's account with no session link and ID is refused" "$d" "comment"
+
+d=$(new_case author-comment-no-id)
+set_comments_by "$d" "A note. Session $LINK." '2026-12-07T10:20:00Z' author-a
+expect_refused "a comment of the author's account with no session ID is refused" "$d" "session ID"
+
+d=$(new_case author-comment-no-link)
+set_comments_by "$d" "A note. Session ID $DEFAULT_SID." '2026-12-07T10:20:00Z' author-a
+expect_refused "a comment of the author's account with no session link is refused" "$d" "session link"
+
+d=$(new_case author-comment-both)
+set_comments_by "$d" "A note. Session $LINK, session ID $DEFAULT_SID." '2026-12-07T10:20:00Z' author-a
+expect_merged "a comment of the author's account with the link and the ID merges" "$d"
+
+d=$(new_case other-account-comment)
+set_comments_by "$d" 'Looks fine to me.' '2026-12-07T10:20:00Z' someone-else
+expect_merged "a comment of another account is not asked for a session name" "$d"
+
+d=$(new_case author-comment-no-user)
+set_comments "$d" 'A comment with no account.' '2026-12-07T10:20:00Z'
+expect_merged "a comment with no account is not asked for a session name" "$d"
+
+d=$(new_case author-comment-gated)
+set_files "$d" src/main.ts
+set_comments_by "$d" "$GOOD_VERDICT" "$AFTER_CI" author-a "A thanks with no session." '2026-12-07T10:20:00Z' author-a
+expect_refused "on a PR that needs a verdict the author's bare comment is refused too" "$d" "comment"
+
+d=$(new_case comments-unreadable-records)
+: >"$d/comments-fails"
+expect_refused "the comments of a records PR are read, and a failed read refuses" "$d" "cannot read the comments"
+
+d=$(new_case author-unknown)
+jq 'del(.user)' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+expect_refused "a PR object with no author refuses: the comments cannot be judged" "$d" "account that opened"
+
+# ---------- PBI-1.92 (d): STATUS.md "Last update" is not older than the claim (P-9 § 6 (4)) ----------
+
+d=$(new_case status-same-day)
+set_files "$d" STATUS.md
+set_status "$d" 'Last update: 2026-12-07'
+expect_merged "STATUS.md with the date of the claim as its Last update merges" "$d"
+
+d=$(new_case status-later)
+set_files "$d" STATUS.md
+set_status "$d" 'Last update: 2026-12-09'
+expect_merged "STATUS.md with a later Last update merges" "$d"
+
+d=$(new_case status-stale)
+set_files "$d" STATUS.md
+set_status "$d" 'Last update: 2026-12-06'
+expect_refused "STATUS.md with a Last update before the day of the claim is refused" "$d" "Last update"
+
+d=$(new_case status-not-changed)
+set_files "$d" docs/BACKLOG.md
+set_status "$d" 'Last update: 2026-01-01'
+expect_merged "an old Last update does not matter when the PR does not change STATUS.md" "$d"
+
+d=$(new_case status-in-folder)
+set_files "$d" docs/STATUS.md
+set_status "$d" 'Last update: 2026-01-01'
+if ! has "$(cat "$d/calls.log" 2>/dev/null)" "contents/STATUS.md"; then ok "a STATUS.md in a folder is not the status file (the file is not read)"; else bad "a STATUS.md in a folder is not the status file (the file is not read)"; fi
+
+d=$(new_case status-no-line)
+set_files "$d" STATUS.md
+set_status "$d" 'Updated: 2026-12-07'
+expect_refused "STATUS.md with no Last update line is refused" "$d" "Last update"
+
+d=$(new_case status-bad-date)
+set_files "$d" STATUS.md
+set_status "$d" 'Last update: yesterday'
+expect_refused "STATUS.md with a Last update that is not a date is refused" "$d" "Last update"
+
+d=$(new_case status-unreadable)
+set_files "$d" STATUS.md
+: >"$d/status-fails"
+expect_refused "STATUS.md that cannot be read refuses" "$d" "cannot read STATUS.md"
+
+d=$(new_case status-no-commit-date)
+set_files "$d" STATUS.md
+set_status "$d" 'Last update: 2026-12-07'
+printf '[{"sha":"c000001111111111111111111111111111111111","commit":{"message":"x","committer":{}}}]\n' >"$d/commits-1.json"
+expect_refused "STATUS.md is not judged when no commit has a date, and the merge is refused" "$d" "Last update of STATUS.md cannot be checked"
+
+d=$(new_case comments-not-judged)
+printf '[1]\n' >"$d/comments-1.json"
+expect_refused "comments of an unexpected shape are refused, not passed" "$d" "cannot judge the comments"
+
+d=$(new_case status-renamed-away)
+printf '[{"filename":"memory/status.md","previous_filename":"STATUS.md"}]\n' >"$d/files-1.json"
+: >"$d/status-fails"
+expect_refused "a rename of STATUS.md is a change of it (the file is read at the head and is not there)" "$d" "cannot read STATUS.md"
 
 echo
 echo "passed: $pass, failed: $failed"
