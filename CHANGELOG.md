@@ -7,6 +7,14 @@ A bootstrapped project records the tag it was built from.
 ## [Unreleased]
 
 ### Changed
+- Backlog: PBI-1.90 added, the port of acuteping's merge script and PR description check (#566)
+- Backlog: PBI-1.77, the private-repo choice, added (#528)
+- Rules edition `2026-12-07-9d5ab0f` taken (PR #559)
+- Rules edition `2026-12-07-80e2fba` taken (PR #560)
+- Rules edition `2026-12-07-e78983e` taken (PR #561)
+- Rules edition `2026-12-14-40a6fc8` taken (PR #562)
+- Rules edition `2026-12-17-d41fc97` taken (PR #563)
+- React Native pack: the README says how the project layout changes for expo-router (#553)
 - Backlog: PBI-1.79 to PBI-1.89 added for the findings of the incremental audit of 2026-12-18, and PBI-1.73's due date moved to 2026-12-28 (#565)
 - Backlog: PBI-1.73's due date moved from 2026-11-30 to 2026-12-21, Adam's decision of 2026-12-18 under Process P-6 § 11 (4) (#564)
 - The template repository no longer has `.github/workflows/review.yml` and `.github/workflows/changelog.yml`; a test pins that neither file exists and no workflow posts their markers, and the five tests of the changelog workflow's script are gone with it (#557)
