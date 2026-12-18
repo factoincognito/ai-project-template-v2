@@ -61,6 +61,8 @@ jobs:
         run: bash tools/test-ci-triggers.sh
       - name: Check the wiring of lock.yml
         run: bash tools/test-lock-workflow.sh
+      - name: Run the run block of lock.yml against a fake gh
+        run: bash tools/test-lock-run.sh
       - name: Check the Rules edition
         run: bash .github/scripts/check-rules-edition.sh --template bootstrap/stubs/rules
       - name: Lint the scripts with shellcheck

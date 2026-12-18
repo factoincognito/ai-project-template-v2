@@ -2,13 +2,22 @@ name: Lock
 
 # The lock (PBI-1.93): sets the commit status `lock` on the head of a pull request. The state is
 # the result of `.github/scripts/merge-pr.sh --check`: success when no rule of the merge is broken
-# (the rules of the script, minus the three it cannot judge before a merge and the rule that every
-# check run is green, which main's required checks cover), failure when one is (the first reason and
-# their number are the description), pending while a check run of the head is not completed. It is
-# a commit status, not a check run: it can be made a required check of main without a check run
-# of the same name being read as a run of the head. It is not a required check yet (PBI-1.93 (c);
-# RULES.md L § 7 (2)). Template-only: this file is not in bootstrap/manifest.txt and never ships.
-# Its wiring is pinned by tools/test-lock-workflow.sh.
+# (the rules of the script, minus the three it cannot judge before a merge; the check runs of the
+# head are judged as a merge does, the runs named `lock` and `lock-run` left out), failure when one
+# is (the first reason and their number are the description), pending while a check run of the head
+# is not completed or a required check has no run yet. It is a commit status, not a check run: it
+# can be made a required check of main without a check run of the same name being read as a run of
+# the head. It is not a required check yet (PBI-1.93 (c); RULES.md L § 7 (2)). Template-only: this
+# file is not in bootstrap/manifest.txt and never ships.
+# Its wiring is pinned by tools/test-lock-workflow.sh, the run block by tools/test-lock-run.sh.
+#
+# The job posts `pending` on the head before it runs the check, so a run that stops half way (a
+# read that fails, a check that cannot be judged, a post that fails) leaves the head pending and
+# never an earlier `success`, and it ends in an error then, not green (PBI-1.94). A status belongs to
+# a commit, so a head that two open pull requests share gets the worst state of the two. The head is
+# known before any read for a `pull_request` and a `workflow_run` event (the payload has it). An
+# `issue_comment` event has only the pull request's number, so a failed read of that pull request
+# leaves the status as it was: that residual is PBI-1.98, to be settled before `lock` is required.
 #
 # The workflow runs for events of a public repository, on text that strangers can write. So the job
 # has `statuses: write` and read access and nothing else; it checks out the default branch and never
@@ -35,10 +44,15 @@ permissions:
   checks: read
   statuses: write
 
-# One run for a pull request at a time. A run that waits is replaced by a newer one; a run that is
-# going is never cancelled, so the status is never left at the state of a run that stopped half way.
+# One run for a head at a time. The status belongs to the commit and a run judges every open pull
+# request of its head, so the runs that write one status are one queue: the group is the head SHA
+# where the event has it (`pull_request`, `workflow_run`, a fork's included, whose
+# `pull_requests` is empty). An `issue_comment` event has no head, so its group is the pull request;
+# it can overlap a run of the head's group (PBI-1.98). A run that waits is replaced by a newer
+# one, which reads later and so judges the same or a newer state; a run that is going is never
+# cancelled, so the status is never left at the state of a run that stopped half way.
 concurrency:
-  group: lock-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
+  group: lock-${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || format('pr-{0}', github.event.issue.number) }}
   cancel-in-progress: false
 
 jobs:
@@ -56,44 +70,87 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number }}
-          EVENT_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          set -uo pipefail
-          pr="$PR_NUMBER"
-          if [ -z "$pr" ] && [ -n "$EVENT_HEAD_SHA" ]; then
-            pr="$(gh api "repos/$REPO/commits/$EVENT_HEAD_SHA/pulls" --jq '[.[] | select(.state == "open")][0].number // empty')"
+          set -euo pipefail
+          fail() {
+            echo "error: $*" >&2
+            exit 1
+          }
+          post_status() {
+            gh api -X POST "repos/$REPO/statuses/$1" -f state="$2" -f context=lock -f description="$3" -f target_url="$RUN_URL" >/dev/null || fail "cannot set the status lock to $2 on $1"
+          }
+          sha=""
+          if [ -n "$EVENT_HEAD_SHA" ]; then
+            sha="$EVENT_HEAD_SHA"
+          elif [ -n "$PR_NUMBER" ]; then
+            sha="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq 'select(.state == "open") | .head.sha')" || fail "cannot read pull request #$PR_NUMBER"
           fi
-          if [ -z "$pr" ]; then
+          if [ -z "$sha" ]; then
             echo "no open pull request for this event: nothing to set"
             exit 0
           fi
-          pr_state="$(gh api "repos/$REPO/pulls/$pr" --jq .state)"
-          if [ "$pr_state" != open ]; then
-            echo "pull request #$pr is $pr_state: nothing to set"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "not a commit SHA: $sha"
+          extra="$PR_NUMBER"
+          if ! found="$(gh api "repos/$REPO/commits/$sha/pulls" --jq "[.[] | select(.state == \"open\" and .head.sha == \"$sha\") | .number] | .[]")"; then
+            post_status "$sha" pending "cannot read the pull requests of this commit"
+            fail "cannot read the pull requests of commit $sha"
+          fi
+          # the pull request of the event is judged though the lookup does not list it yet (a new one),
+          # but only when it is open and has this head: an event can be older than the pull request
+          if [ -n "$extra" ] && [ -n "$EVENT_HEAD_SHA" ] && ! grep -qx "$extra" <<<"$found"; then
+            if ! open_head="$(gh api "repos/$REPO/pulls/$extra" --jq 'select(.state == "open") | .head.sha')"; then
+              post_status "$sha" pending "cannot read pull request #$extra"
+              fail "cannot read pull request #$extra"
+            fi
+            [ "$open_head" = "$sha" ] || extra=""
+          fi
+          prs="$(printf '%s\n%s\n' "$extra" "$found" | grep -E '^[0-9]+$' | sort -un || true)"
+          if [ -z "$prs" ]; then
+            echo "no open pull request for this head: nothing to set"
             exit 0
           fi
-          # The pull request that adds --check runs this job against a default branch whose script
-          # has no --check yet; it sets no status then, and its job must not fail, or the merge
-          # script of main would refuse that pull request for a red check run.
-          if ! grep -qF -- '    --check)' .github/scripts/merge-pr.sh; then
-            echo "::warning::the merge script of the default branch has no --check yet: the status lock is not set"
+          post_status "$sha" pending "the lock is being computed"
+          worst_rank=-1
+          worst=""
+          worst_desc=""
+          worst_pr=""
+          count=0
+          while IFS= read -r pr; do
+            rc=0
+            line="$(bash .github/scripts/merge-pr.sh --check "$pr" --repo "$REPO" </dev/null)" || rc=$?
+            echo "merge-pr.sh --check $pr exited $rc: $line"
+            read -r state out_sha description <<<"$line"
+            case "$rc:$state" in
+              0:success | 1:failure | 3:pending) ;;
+              *) fail "pull request #$pr: exit $rc with the state '$state' is not one that --check gives" ;;
+            esac
+            [[ "$out_sha" =~ ^[0-9a-f]{40}$ ]] || fail "pull request #$pr: --check named no head commit ($out_sha)"
+            [ "$out_sha" = "$sha" ] || {
+              echo "the head of pull request #$pr is $out_sha now, not $sha: the run for that head sets its status"
+              continue
+            }
+            count=$((count + 1))
+            case "$state" in
+              failure) rank=2 ;;
+              pending) rank=1 ;;
+              *) rank=0 ;;
+            esac
+            if [ "$rank" -gt "$worst_rank" ]; then
+              worst_rank="$rank"
+              worst="$state"
+              worst_desc="$description"
+              worst_pr="$pr"
+            fi
+          done <<<"$prs"
+          if [ "$count" -eq 0 ]; then
+            echo "no pull request has the head $sha any more: the runs for their heads set the status"
             exit 0
           fi
-          rc=0
-          line="$(bash .github/scripts/merge-pr.sh --check "$pr" --repo "$REPO")" || rc=$?
-          echo "merge-pr.sh --check exited $rc: $line"
-          read -r state sha description <<<"$line"
-          case "$rc:$state" in
-            0:success | 1:failure | 3:pending) ;;
-            *)
-              echo "error: exit $rc with the state '$state' is not one that --check gives"
-              exit 1
-              ;;
-          esac
-          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "error: --check named no head commit ($sha), so there is no commit to set the status on"
-            exit 1
+          if [ "$count" -gt 1 ]; then
+            worst_desc="#$worst_pr: $worst_desc"
+            worst_desc="${worst_desc:0:140}"
           fi
-          gh api -X POST "repos/$REPO/statuses/$sha" -f state="$state" -f context=lock -f description="$description" -f target_url="$RUN_URL"
+          post_status "$sha" "$worst" "$worst_desc"

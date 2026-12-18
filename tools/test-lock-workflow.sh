@@ -57,7 +57,7 @@ list_of() {
 
 # problems <file>: one line for each pin of the wiring that does not hold in <file>
 problems() {
-  local f="$1" on events blk line names wf_names n src refs bad
+  local f="$1" on events blk line names wf_names n src refs bad without_head
   [ -f "$f" ] || {
     echo "no such workflow: $f"
     return 0
@@ -119,8 +119,14 @@ problems() {
   [ "$(has_code -cE '^[[:space:]]+persist-credentials:[[:space:]]*false[[:space:]]*$')" = "$(has_code -cE '^[[:space:]]*-?[[:space:]]*uses:[[:space:]]*actions/checkout@')" ] || echo "a checkout does not set persist-credentials: false"
 
   # no text of a user, and nothing of the PR's own head, in an expression anywhere
-  if has_code -qE '\$\{\{[^}]*(pull_request\.(title|body|head)|comment\.body|issue\.(title|body)|head_branch|head_ref|head_commit|\.head\.|github\.ref|actor|\.user\.)'; then
+  # (the head's SHA is 40 hex digits, not text a user writes; it is allowed only where the next pin says)
+  without_head="$(sed -E 's/github\.event\.pull_request\.head\.sha//g' <<<"$src")"
+  if grep -qE '\$\{\{[^}]*(pull_request\.(title|body|head)|comment\.body|issue\.(title|body)|head_branch|head_ref|head_commit|\.head\.|github\.ref|actor|\.user\.)' <<<"$without_head"; then
     echo "an expression reads the title, body, branch, head, ref, author or comment text of a PR"
+  fi
+  refs="$(has_code -E 'github\.event\.pull_request\.head\.sha' || true)"
+  if [ -n "$refs" ] && grep -vqE '^[[:space:]]*(EVENT_HEAD_SHA|group):' <<<"$refs"; then
+    echo "the head SHA of the pull request is read in an expression other than EVENT_HEAD_SHA and the concurrency group"
   fi
   # an expression only in env, never in a run: block
   bad="$(awk '
@@ -140,11 +146,23 @@ problems() {
     echo "the job fetches or runs something of the PR"
   fi
 
-  # the pull request that adds --check meets a default branch without it: the job must end green then
-  has_code -qF 'has no --check yet' || echo "no guard for a default branch whose merge script has no --check yet (the job would fail on the pull request that adds it)"
+  # the head is set to pending before the check runs, so a run that stops half way leaves the head
+  # pending and never an earlier success (PBI-1.94 (i)); the run block itself is tested in tools/test-lock-run.sh
+  has_code -qE 'post_status "\$sha" pending' || echo "the job does not post the status pending before it runs the check"
+  # the default branch has --check since PBI-1.93; the guard that the pull request adding it needed is gone (PBI-1.94 (ii))
+  if has_code -qF 'has no --check yet'; then
+    echo "the job still has a guard for a default branch whose merge script has no --check"
+  fi
 
-  # queue: one run for a PR at a time, none cancelled (a cancelled run would leave a pending status)
-  has_code -qE '^[[:space:]]+group:.*(pull_request\.number|issue\.number)' || echo "the concurrency group is not per pull request"
+  # the head is known before any read where the event has it (PBI-1.94 (i)): a `pull_request` and a
+  # `workflow_run` event give it, so the first status can be posted without reading the pull request
+  has_code -qE '^[[:space:]]+EVENT_HEAD_SHA:.*github\.event\.pull_request\.head\.sha' || echo "EVENT_HEAD_SHA does not take the head of a pull_request event"
+  has_code -qE '^[[:space:]]+EVENT_HEAD_SHA:.*github\.event\.workflow_run\.head_sha' || echo "EVENT_HEAD_SHA does not take the head of a workflow_run event"
+  # queue: one run for a head at a time (the status is the commit's), none cancelled (a cancelled run
+  # would leave a pending status); an issue_comment event has no head, so its group is the pull request
+  has_code -qE '^[[:space:]]+group:.*github\.event\.pull_request\.head\.sha' || echo "the concurrency group has no head SHA of a pull_request event"
+  has_code -qE '^[[:space:]]+group:.*github\.event\.workflow_run\.head_sha' || echo "the concurrency group has no head SHA of a workflow_run event (a fork's included)"
+  has_code -qE '^[[:space:]]+group:.*github\.event\.issue\.number' || echo "the concurrency group has no pull request number for an issue_comment event"
   has_code -qE '^[[:space:]]+cancel-in-progress:[[:space:]]*false[[:space:]]*$' || echo "cancel-in-progress is not false"
   return 0
 }
@@ -200,12 +218,19 @@ if [ -f "$LOCK" ]; then
   mutate "checkout with no ref" '/^          ref: /d'
   mutate "credentials kept" '/persist-credentials: false/d'
   mutate "the PR title in an expression" 's/^(          RUN_URL: ).*/\1${{ github.event.pull_request.title }}/'
-  mutate "a comment body in a run block" 's/^(          pr="\$PR_NUMBER")/          echo "${{ github.event.comment.body }}"\n\1/'
+  mutate "a comment body in a run block" 's/^(          set -euo pipefail)/\1\n          echo "${{ github.event.comment.body }}"/'
   mutate "the job renamed" 's/^  lock-run:/  lock:/'
   mutate "the script not run" 's/merge-pr\.sh --check/merge-pr.sh --dry-run/'
   mutate "the status context renamed" 's/context=lock/context=locked/'
-  mutate "the guard removed" 's/has no --check yet/has it/'
-  mutate "the group not per PR" 's/^(  group: ).*/\1lock/'
+  mutate "the pending status not posted" 's/post_status "\$sha" pending/post_status "$sha" success/'
+  mutate "the guard for a default branch without --check back" 's/^(          set -euo pipefail)/\1\n          echo "has no --check yet"/'
+  mutate "the group not per head" 's/^(  group: ).*/\1lock/'
+  mutate "the group without the head of a pull_request event" '/^  group:/s/github\.event\.pull_request\.head\.sha \|\| //'
+  mutate "the group without the head of a workflow_run event" '/^  group:/s/ \|\| github\.event\.workflow_run\.head_sha//'
+  mutate "the group without the number of an issue_comment event" "/^  group:/s/ \\|\\| format\\('pr-\\{0\\}', github\\.event\\.issue\\.number\\)//"
+  mutate "the head of a pull_request event not taken" '/EVENT_HEAD_SHA:/s/github\.event\.pull_request\.head\.sha \|\| //'
+  mutate "the head of a workflow_run event not taken" '/EVENT_HEAD_SHA:/s/ \|\| github\.event\.workflow_run\.head_sha//'
+  mutate "the head SHA of the pull request read elsewhere" 's/^(          RUN_URL: ).*/\1${{ github.event.pull_request.head.sha }}/'
   mutate "cancel in progress" 's/cancel-in-progress: false/cancel-in-progress: true/'
 fi
 
