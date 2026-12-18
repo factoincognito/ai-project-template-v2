@@ -414,6 +414,8 @@ to fall out of a chat session.
 
 - **[NEXT] PBI-1.96** (follow-up of PBI-1.93, finding 4 of the Crog review of #579; Clead, 2026-12-18) — The merge script picks the `Crog review:` comments by their text and not by their author. A stranger's comment that begins so and holds a head, the session link and ID and the words "threat model" passes the verdict rules; one that begins so without a threat model makes `verdict-threat-earlier` refuse until a maintainer deletes it, and with `lock` required that blocks the merge of any PR whose comments anyone can write. Make the script take only verdicts of the accounts that may review, before (c). Test first.
 
+- **[NEXT] PBI-1.97** (residuals of PBI-1.94, findings 1 and 2 of the Crog review of #584; Clead, 2026-12-18) — Settle two gaps of the lock job that its event payloads cannot close, before `lock` is required (PBI-1.93 (c)); Adam decides. (a) An `issue_comment` event carries only the number of the pull request, not its head, so when the read of that pull request fails the job ends in error and the status stays what it was: an earlier `success` can stay. The `pull_request` and `workflow_run` events carry the head and post `pending` before any read. (b) An `issue_comment` run is in the concurrency group of its pull request, the other runs in the group of their head, so a comment run can overlap a run of the head: one that read earlier can post last. Either accept both residuals and record them, or close them (for instance, a comment run that reads the head and then posts only when the group of the head is idle, or a comment run that only re-requests a run that carries the head).
+
 ---
 
 ## Moved from the product office (2026-11-08)

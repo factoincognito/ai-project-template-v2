@@ -89,6 +89,7 @@ case "${1:-}" in
     --check) ;;
     *) echo "fake merge script: only --check is faked: $*" >&2; exit 2 ;;
 esac
+cat >/dev/null # a --check that reads its input must not eat the list of the loop that calls it
 echo "$*" >>"$FAKE/check-calls.log"
 f="$FAKE/check-$2"
 [ -f "$f" ] || { echo "fake merge script: no answer for PR $2" >&2; exit 2; }
@@ -128,6 +129,7 @@ run_block() {
 states() { sed -n -E 's/^[^ ]+ state=([a-z]+) .*/\1/p' "$W/posts.log" | paste -sd, -; }
 targets() { sed -n -E 's#^repos/o/r/statuses/([0-9a-f]+) .*#\1#p' "$W/posts.log" | sort -u | paste -sd, -; }
 last_description() { sed -n -E 's/.* description=(.*) target_url=.*/\1/p' "$W/posts.log" | tail -n 1; }
+calls() { if [ -f "$W/calls.log" ]; then cat "$W/calls.log"; fi; }
 checks() { if [ -f "$W/check-calls.log" ]; then sed -E 's/^--check ([0-9]+) .*/\1/' "$W/check-calls.log" | paste -sd, -; fi; }
 
 # expect <case> <what> <actual> <wanted>: a failure line when they differ
@@ -310,6 +312,73 @@ suite() {
   expect R "exit" "$(rc_zero)" zero
   expect R "states posted" "$(states)" pending,pending
 
+  # S: a head with a failure and a pending pull request: the failure is the worst state
+  new_case
+  lookup $H7 "[$(entry 7 open $H7),$(entry 8 open $H7)]"
+  check_says 7 3 "pending $H7 check runs not completed: build"
+  check_says 8 1 "failure $H7 1 reason: no Crog review: comment"
+  run_block "" $H7
+  expect S "exit" "$(rc_zero)" zero
+  expect S "states posted" "$(states)" pending,failure
+  expect S "description" "$(last_description)" "#8: 1 reason: no Crog review: comment"
+
+  # T: two pull requests with the same state: the first one (the lower number) names the description
+  new_case
+  lookup $H7 "[$(entry 8 open $H7),$(entry 7 open $H7)]"
+  check_says 7 1 "failure $H7 1 reason: the first"
+  check_says 8 1 "failure $H7 1 reason: the second"
+  run_block "" $H7
+  expect T "exit" "$(rc_zero)" zero
+  expect T "description" "$(last_description)" "#7: 1 reason: the first"
+
+  # U: the description of a shared head is cut to the 140 characters of a status
+  new_case
+  lookup $H7 "[$(entry 7 open $H7),$(entry 8 open $H7)]"
+  check_says 7 1 "failure $H7 $(printf 'x%.0s' $(seq 1 200))"
+  check_says 8 0 "success $H7 no rule of the merge is broken"
+  run_block "" $H7
+  expect U "exit" "$(rc_zero)" zero
+  d="$(last_description)"
+  expect U "length of the description" "${#d}" 140
+  expect U "start of the description" "${d:0:4}" "#7: "
+
+  # V: a head that is not a commit SHA: an error, and no call with it
+  new_case
+  run_block "" 'x"] | .y #'
+  expect V "exit" "$(rc_zero)" "non-zero (1)"
+  expect V "states posted" "$(states)" ""
+  expect V "calls of gh" "$(calls)" ""
+
+  # W: a pull_request event has its head in the payload: pending is posted without a read of the pull
+  # request, and a pull request that the lookup does not list yet (a new one) is judged all the same
+  new_case
+  lookup $H7 "[]"
+  check_says 7 0 "success $H7 no rule of the merge is broken"
+  run_block 7 $H7
+  expect W "exit" "$(rc_zero)" zero
+  expect W "states posted" "$(states)" pending,success
+  expect W "pull requests checked" "$(checks)" 7
+  expect W "reads of the pull request" "$(calls | grep -c 'pulls/7$' || true)" 0
+
+  # X: a pull_request event: pending first, then the verdict of the script, a failure included
+  new_case
+  lookup $H7 "[$(entry 7 open $H7)]"
+  check_says 7 1 "failure $H7 1 reason: no Crog review: comment"
+  run_block 7 $H7
+  expect X "exit" "$(rc_zero)" zero
+  expect X "states posted" "$(states)" pending,failure
+
+  # Y: a head that two pull requests share, one of which moved on: the other is still judged
+  new_case
+  lookup $H7 "[$(entry 7 open $H7),$(entry 8 open $H7)]"
+  check_says 7 0 "success $H8 no rule of the merge is broken"
+  check_says 8 1 "failure $H7 1 reason: no Crog review: comment"
+  run_block "" $H7
+  expect Y "exit" "$(rc_zero)" zero
+  expect Y "states posted" "$(states)" pending,failure
+  expect Y "pull requests checked" "$(checks)" 7,8
+  expect Y "description" "$(last_description)" "1 reason: no Crog review: comment"
+
   rm -rf -- "$W"
 }
 
@@ -364,7 +433,14 @@ mutate "an unreadable pull request accepted" 's/fail "pull request #\$pr: --chec
 mutate "a state the script does not give accepted" 's/^( *)\*\) fail "pull request #\$pr: exit \$rc/\1*) true "pull request #$pr: exit $rc/'
 mutate "the verdict always success" 's/post_status "\$sha" "\$worst" "\$worst_desc"/post_status "$sha" success "$worst_desc"/'
 mutate "a pull request of another head judged" 's/ and \.head\.sha == \\"\$sha\\"//'
-mutate "the head that moved posted anyway" 's/^( *)\[ "\$out_sha" = "\$sha" \] \|\| \{/\1false || {/'
+mutate "the head that moved posted anyway" 's/^( *)\[ "\$out_sha" = "\$sha" \] \|\| \{/\1true || {/'
+mutate "a moved pull request ends the run" 's/^( *)continue$/\1exit 0/'
+mutate "the head not checked to be a SHA" '/fail "not a commit SHA/d'
+mutate "the ranks of failure and pending swapped" 's/failure\) rank=2 ;;/failure) rank=1 ;;/; s/pending\) rank=1 ;;/pending) rank=2 ;;/'
+mutate "a tie goes to the last pull request" 's/-gt "\$worst_rank"/-ge "$worst_rank"/'
+mutate "the description not cut" '/worst_desc="\$\{worst_desc:0:140\}"/d'
+mutate "the check reads the list of the loop" 's/ <\/dev\/null//'
+mutate "the pull request number kept only without a head" 's/^( *)extra="\$PR_NUMBER"$/\1extra=""; [ -n "$EVENT_HEAD_SHA" ] || extra="$PR_NUMBER"/'
 
 rm -f "$REAL"
 echo

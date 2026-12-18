@@ -13,7 +13,10 @@ name: Lock
 # The job posts `pending` on the head before it runs the check, so a run that stops half way (a
 # read that fails, a check that cannot be judged, a post that fails) leaves the head pending and
 # never an earlier `success`, and it ends in an error then, not green (PBI-1.94). A status belongs to
-# a commit, so a head that two open pull requests share gets the worst state of the two.
+# a commit, so a head that two open pull requests share gets the worst state of the two. The head is
+# known before any read for a `pull_request` and a `workflow_run` event (the payload has it). An
+# `issue_comment` event has only the pull request's number, so a failed read of that pull request
+# leaves the status as it was: that residual is PBI-1.97, to be settled before `lock` is required.
 #
 # The workflow runs for events of a public repository, on text that strangers can write. So the job
 # has `statuses: write` and read access and nothing else; it checks out the default branch and never
@@ -40,13 +43,15 @@ permissions:
   checks: read
   statuses: write
 
-# One run for a pull request at a time. A run that waits is replaced by a newer one; a run that is
-# going is never cancelled, so the status is never left at the state of a run that stopped half way.
-# A `workflow_run` of a pull request from a fork lists no pull requests, so its group is the head
-# SHA. The status is the commit's, and a run judges every open pull request of its head, so one
-# queue for the head is the right one for it.
+# One run for a head at a time. The status belongs to the commit and a run judges every open pull
+# request of its head, so the runs that write one status are one queue: the group is the head SHA
+# where the event has it (`pull_request`, `workflow_run`, a fork's included, whose
+# `pull_requests` is empty). An `issue_comment` event has no head, so its group is the pull request;
+# it can overlap a run of the head's group (PBI-1.97). A run that waits is replaced by a newer
+# one, which reads later and so judges the same or a newer state; a run that is going is never
+# cancelled, so the status is never left at the state of a run that stopped half way.
 concurrency:
-  group: lock-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
+  group: lock-${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || format('pr-{0}', github.event.issue.number) }}
   cancel-in-progress: false
 
 jobs:
@@ -65,7 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
-          EVENT_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -87,10 +92,7 @@ jobs:
             exit 0
           fi
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "not a commit SHA: $sha"
-          extra=""
-          if [ -z "$EVENT_HEAD_SHA" ]; then
-            extra="$PR_NUMBER"
-          fi
+          extra="$PR_NUMBER"
           if ! found="$(gh api "repos/$REPO/commits/$sha/pulls" --jq "[.[] | select(.state == \"open\" and .head.sha == \"$sha\") | .number] | .[]")"; then
             post_status "$sha" pending "cannot read the pull requests of this commit"
             fail "cannot read the pull requests of commit $sha"
@@ -107,7 +109,6 @@ jobs:
           worst_pr=""
           count=0
           while IFS= read -r pr; do
-            count=$((count + 1))
             rc=0
             line="$(bash .github/scripts/merge-pr.sh --check "$pr" --repo "$REPO" </dev/null)" || rc=$?
             echo "merge-pr.sh --check $pr exited $rc: $line"
@@ -118,9 +119,10 @@ jobs:
             esac
             [[ "$out_sha" =~ ^[0-9a-f]{40}$ ]] || fail "pull request #$pr: --check named no head commit ($out_sha)"
             [ "$out_sha" = "$sha" ] || {
-              echo "the head of pull request #$pr is $out_sha now, not $sha: the run for that head sets the status"
-              exit 0
+              echo "the head of pull request #$pr is $out_sha now, not $sha: the run for that head sets its status"
+              continue
             }
+            count=$((count + 1))
             case "$state" in
               failure) rank=2 ;;
               pending) rank=1 ;;
@@ -133,6 +135,10 @@ jobs:
               worst_pr="$pr"
             fi
           done <<<"$prs"
+          if [ "$count" -eq 0 ]; then
+            echo "no pull request has the head $sha any more: the runs for their heads set the status"
+            exit 0
+          fi
           if [ "$count" -gt 1 ]; then
             worst_desc="#$worst_pr: $worst_desc"
             worst_desc="${worst_desc:0:140}"
