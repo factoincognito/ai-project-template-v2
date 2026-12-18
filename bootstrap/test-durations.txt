@@ -330,6 +330,7 @@ test_say_command_and_run_offered_take_a_known_command 0.1 0.1 0.2 0.1
 test_say_command_prints_the_command_indented 0.1 0.1 0.1 0.1
 test_say_prints_the_line_to_stdout 0.1 0.1 0.1 0.1
 test_script_piped_into_bash_still_runs_its_main_part 0.1 0.1 0.2 0.1
+test_shipped_pr_template_has_the_parts_the_description_check_demands 0.1 0 0.2 0.1
 test_sourcing_the_script_defines_functions_and_runs_nothing 0.1 0.1 0.1 0.1
 test_step_1_folder_check_catches_a_folder_it_does_not_make 0.1 0.1 0.2 0.1
 test_step_end_prints_one_done_line 0.1 0.1 0.1 0.1
