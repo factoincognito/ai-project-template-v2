@@ -140,8 +140,13 @@ problems() {
     echo "the job fetches or runs something of the PR"
   fi
 
-  # the pull request that adds --check meets a default branch without it: the job must end green then
-  has_code -qF 'has no --check yet' || echo "no guard for a default branch whose merge script has no --check yet (the job would fail on the pull request that adds it)"
+  # the head is set to pending before the check runs, so a run that stops half way leaves the head
+  # pending and never an earlier success (PBI-1.94 (i)); the run block itself is tested in tools/test-lock-run.sh
+  has_code -qE 'post_status "\$sha" pending' || echo "the job does not post the status pending before it runs the check"
+  # the default branch has --check since PBI-1.93; the guard that the pull request adding it needed is gone (PBI-1.94 (ii))
+  if has_code -qF 'has no --check yet'; then
+    echo "the job still has a guard for a default branch whose merge script has no --check"
+  fi
 
   # queue: one run for a PR at a time, none cancelled (a cancelled run would leave a pending status)
   has_code -qE '^[[:space:]]+group:.*(pull_request\.number|issue\.number)' || echo "the concurrency group is not per pull request"
@@ -200,11 +205,12 @@ if [ -f "$LOCK" ]; then
   mutate "checkout with no ref" '/^          ref: /d'
   mutate "credentials kept" '/persist-credentials: false/d'
   mutate "the PR title in an expression" 's/^(          RUN_URL: ).*/\1${{ github.event.pull_request.title }}/'
-  mutate "a comment body in a run block" 's/^(          pr="\$PR_NUMBER")/          echo "${{ github.event.comment.body }}"\n\1/'
+  mutate "a comment body in a run block" 's/^(          set -euo pipefail)/\1\n          echo "${{ github.event.comment.body }}"/'
   mutate "the job renamed" 's/^  lock-run:/  lock:/'
   mutate "the script not run" 's/merge-pr\.sh --check/merge-pr.sh --dry-run/'
   mutate "the status context renamed" 's/context=lock/context=locked/'
-  mutate "the guard removed" 's/has no --check yet/has it/'
+  mutate "the pending status not posted" 's/post_status "\$sha" pending/post_status "$sha" success/'
+  mutate "the guard for a default branch without --check back" 's/^(          set -euo pipefail)/\1\n          echo "has no --check yet"/'
   mutate "the group not per PR" 's/^(  group: ).*/\1lock/'
   mutate "cancel in progress" 's/cancel-in-progress: false/cancel-in-progress: true/'
 fi
