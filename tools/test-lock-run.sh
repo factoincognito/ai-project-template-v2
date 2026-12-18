@@ -387,6 +387,18 @@ suite() {
   expect W3 "states posted" "$(states)" pending,success
   expect W3 "pull requests checked" "$(checks)" 8
 
+  # W5: the closed pull request of the event has a number that is a prefix of a listed one (7 and 17):
+  # it is still read, and not judged
+  new_case
+  pr_json 7 closed $H7
+  lookup $H7 "[$(entry 17 open $H7)]"
+  check_says 7 1 "failure $H7 PR #7 is not open"
+  check_says 17 0 "success $H7 no rule of the merge is broken"
+  run_block 7 $H7
+  expect W5 "exit" "$(rc_zero)" zero
+  expect W5 "states posted" "$(states)" pending,success
+  expect W5 "pull requests checked" "$(checks)" 17
+
   # W4: the pull request of the event, not listed by the lookup, cannot be read: pending, then an error
   new_case
   lookup $H7 "[]"
@@ -480,6 +492,7 @@ mutate "the pull request of the event not read" 's/^( *)if \[ -n "\$extra" \] &&
 mutate "the pull request of the event not required open" 's/^( *)\[ "\$open_head" = "\$sha" \] \|\| extra=""$/\1true/'
 mutate "an unreadable pull request of the event not an error" 's/^( *)fail "cannot read pull request #\$extra"$/\1true/'
 mutate "pending not posted when the pull request of the event cannot be read" '/pending "cannot read pull request #\$extra"/d'
+mutate "a listed number that contains the number of the event counts as listed" 's/grep -qx "\$extra"/grep -q "$extra"/'
 mutate "no pull request left" '/^( *)if \[ "\$count" -eq 0 \]; then$/,/^( *)fi$/d'
 
 rm -f "$REAL"
