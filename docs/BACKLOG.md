@@ -496,6 +496,20 @@ third-layer reviewer for complex src PRs.
 Committed follow-up work, not raw ideas — tracked here rather than left
 to fall out of a chat session.
 
+- **[NEXT] PBI-1.90** (product office PO-226, from the incremental audit of 2026-12-18; Adam, 2026-12-18) — Port acuteping's `merge-pr.sh` and `pr-description-check.sh` (acuteping `cbd0d72`, the same organization's own code, reference only under § 29 (4)) so that a merge here goes through the script (Process P-4 § 2 (4)) and a PR description is checked, which stops before the merge the slips of PBI-1.79 to PBI-1.84.
+  - The script refuses a merge when: the PR is not open, a draft or a `[claim]` title; the title or branch has the wrong form; the description lacks a session link or ID; a commit lacks `Session-ID:` or `Claude-Session:`; the first commit holds files or the title never had `[claim]`; a check run on the head is unfinished or not successful; `CHANGELOG.md` as the merge leaves it lacks a PR merged before this PR's first commit; a PR that changes more than the records files lacks a `Crog review: APPROVE` that names the head, the session link and ID and a threat model, posted after the last check of the head. It builds the squash commit with the trailers and verifies them.
+  - Adaptations to this repository, Clead's reading, put to Adam for veto:
+    - (a) Check runs: `build` and `bootstrapper-test` must have a run on the head and be `success`; any other run may be `success` or `skipped` (the Bootstrapper and pack jobs skip by design, and acuteping's script refuses every skipped run); any other conclusion or an unfinished run refuses.
+    - (b) An edition PR (branch `chore/rules-edition-*`, title `chore(rules): take Rules edition <id>`, every file under `bootstrap/stubs/rules/`; `RULES.md` L § 8) is not asked for a claim, for the changelog lines of earlier PRs or for a review, and its description need only have the session link and ID; the trailers and the green checks stay. The next PR that merges lists it (P-4 § 5 (1)).
+    - (c) `CHANGELOG.md` names a PR as `#N`, which is the form it has; acuteping's `/pull/N)` match and its day grouping are not ported.
+    - (d) Files with no review gate (§ 28 (1) (c)): `docs/BACKLOG.md`, `docs/BACKLOG-DONE.md`, `STATUS.md`, `CHANGELOG.md`, `docs/NEXT_SESSION.md` and `memory/`.
+    - (e) The description check's code paths are those of `ci.yml`'s test-first check (`--code` and `--ignore`).
+    - (f) The suites are `tools/test-merge-pr.sh` and `tools/test-pr-description-check.sh`, wired into `scripts-test` under coverage and into the coverage gate; `pr-description.yml` runs the check as the `description` check, which is not a required check; the merge script refuses a merge while it is not green.
+    - (g) `RULES.md` L § 14: a session merges a PR here with the script and in no other way, as acuteping's L § 10.
+  - Not ported: acuteping's reviewer scripts and runner variables. Not covered by the script: a force-push (PBI-1.85) and the `Review agent tokens:` comments (PBI-1.79).
+  - Done when: the script and the check are on `main` with their tests, one real run on GitHub is green (L § 5 (1)), the tests show each refusal above, L § 14 is in `RULES.md`, and the PR that adds them is merged with the script.
+  - Approved: Adam, 2026-12-18 05:07, "Do the port", to Clead's recommendation of 05:05 (port the script and the description check, and list edition PRs on the next PR that merges); (a) to (g) were put to him in chat at the start of the work.
+
 ---
 
 ## Moved from the product office (2026-11-08)
