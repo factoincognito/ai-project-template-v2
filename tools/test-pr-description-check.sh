@@ -10,7 +10,8 @@ set -uo pipefail
 CHECK_ARG="${1:-.github/scripts/pr-description-check.sh}"
 CHECK="$(cd "$(dirname "$CHECK_ARG")" && pwd)/$(basename "$CHECK_ARG")"
 [ -f "$CHECK" ] || {
-  echo "check script not found: $CHECK"; exit 2
+  echo "check script not found: $CHECK"
+  exit 2
 }
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FIXTURES="$HERE/test-pr-description-check.fixtures"

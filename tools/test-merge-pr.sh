@@ -19,7 +19,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 command -v jq >/dev/null 2>&1 || {
-  echo "jq is needed to run these tests"; exit 2
+  echo "jq is needed to run these tests"
+  exit 2
 }
 
 # A helper that does not exist is a red run, not an abort: every case then fails on its own.
