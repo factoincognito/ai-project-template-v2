@@ -12,6 +12,8 @@ A bootstrapped project records the tag it was built from.
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- Backlog: PBI-1.95 marked done and moved to `docs/BACKLOG-DONE.md`; PBI-1.97 added and the `lock.yml` header comment added to PBI-1.94 (#586)
+- `.github/scripts/merge-pr.sh --check` judges the check runs of the head as a merge does, `description` and the `pack-*` runs included, with `lock` and `lock-run` left out; a run not completed, or a required check with no run yet, gives "pending" (PBI-1.95, #585)
 - Backlog: the decision on PBI-1.95 recorded: `--check` judges `description` and the `pack-*` runs too (#583)
 - Backlog: the count lines of PBI-1.82 to PBI-1.84 say that a Rules edition PR needs no review and is not counted (#582)
 - Backlog: the shadow count line of PBI-1.93 corrected (#581)
