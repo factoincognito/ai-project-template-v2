@@ -18794,6 +18794,21 @@ test_a_project_without_its_pack_folder_is_reported_as_a_broken_bootstrapper() {
   expect_copy_untouched "$d"
 }
 
+test_shipped_pr_template_has_the_parts_the_description_check_demands() {
+  # PBI-1.91: the PR template a bootstrapped project gets has a heading for each part that
+  # .github/scripts/pr-description-check.sh asks of a PR, and ends with the session line.
+  local f h last
+  built_bootstrapper
+  f="$BUILT/.github/PULL_REQUEST_TEMPLATE.md"
+  [ -f "$f" ] || die "the built bootstrapper has no .github/PULL_REQUEST_TEMPLATE.md"
+  for h in 'How tested' 'Test coverage narrative' 'Red run' 'What the reviewer should look at closely' 'What I did not check'; do
+    [ "$(grep -cxF -- "## $h" "$f" || true)" -eq 1 ] || die "the shipped PR template does not have the heading '## $h' exactly once"
+  done
+  last="$(grep -v '^[[:space:]]*$' "$f" | tail -1)"
+  [ "$last" = 'Session: <session link>, session ID <session ID>.' ] ||
+    die "the shipped PR template does not end with the session line (last line: $last)"
+}
+
 # ---------- run ----------
 
 TESTS=$(declare -F | awk '{print $3}' | grep '^test_')
