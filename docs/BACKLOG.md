@@ -504,7 +504,7 @@ to fall out of a chat session.
     - (c) `CHANGELOG.md` names a PR as `#N`, which is the form it has; acuteping's `/pull/N)` match and its day grouping are not ported.
     - (d) Files with no review gate (§ 28 (1) (c)): `docs/BACKLOG.md`, `docs/BACKLOG-DONE.md`, `STATUS.md`, `CHANGELOG.md`, `docs/NEXT_SESSION.md` and `memory/`.
     - (e) The description check's code paths are those of `ci.yml`'s test-first check (`--code` and `--ignore`).
-    - (f) The suites are `tools/test-merge-pr.sh` and `tools/test-pr-description-check.sh`, wired into `scripts-test` under coverage and into the coverage gate; `pr-description.yml` runs the check as the `description` check, which is not a required check; the merge script refuses a merge while it is not green.
+    - (f) The suites are `tools/test-merge-pr.sh` and `tools/test-pr-description-check.sh`, wired into `scripts-test` under coverage and into the coverage gate; `pr-description.yml` runs the check as the `description` check, which is not a required check of `main`; the merge script requires a run of it on the head with the conclusion success, like `build` and `bootstrapper-test`, and refuses a merge without one.
     - (g) `RULES.md` L § 14: a session merges a PR here with the script and in no other way, as acuteping's L § 10.
   - Not ported: acuteping's reviewer scripts and runner variables. Not covered by the script: a force-push (PBI-1.85) and the `Review agent tokens:` comments (PBI-1.79).
   - Done when: the script and the check are on `main` with their tests, one real run on GitHub is green (L § 5 (1)), the tests show each refusal above, L § 14 is in `RULES.md`, and the PR that adds them is merged with the script.

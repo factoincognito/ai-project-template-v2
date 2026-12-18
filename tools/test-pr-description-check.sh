@@ -691,6 +691,13 @@ else
   failed=$((failed + 1))
 fi
 expect_branch "a [claim] title is exempt from the branch rule too" "$PROSE" "[claim] docs(x): change" "" "records/x" 0 0 "::notice::"
+# The path lists of the script are those of the test-first check of ci.yml (--code and --ignore),
+# read out of both files, so that a later change of ci.yml that leaves the script behind fails here.
+CI_YML="$HERE/../.github/workflows/ci.yml"
+script_list() { awk -v n="$1" '$0 ~ "^" n "=\\(" { p = 1; next } p && /^\)/ { p = 0 } p { gsub(/^ +| +$/, ""); gsub(/\047/, ""); print }' "$CHECK"; }
+ci_list() { sed -n "s/.*require-test-change.sh --code \(.*\) --test \(.*\) --ignore \(.*\)\$/\\$1/p" "$CI_YML" | head -n 1 | tr ' ' '\n' | tr -d "'"; }
+lists_equal() { [ -n "$1" ] && [ "$1" = "$2" ]; }
+
 # The workflow that runs the check (wiring: the body and the title reach the script only through env)
 WF="$HERE/../.github/workflows/pr-description.yml"
 wf_has() { grep -qF -- "$1" "$WF" 2>/dev/null; }
@@ -704,6 +711,8 @@ wf_case() {
   fi
 }
 wf_case "the workflow exists" test -f "$WF"
+wf_case "the code paths of the script are the --code list of ci.yml" lists_equal "$(script_list CODE_PATHS)" "$(ci_list 1)"
+wf_case "the ignore paths of the script are the --ignore list of ci.yml" lists_equal "$(script_list IGNORE_PATHS)" "$(ci_list 3)"
 wf_case "the workflow passes the branch through the environment" wf_has 'PR_BRANCH: ${{ github.event.pull_request.head.ref }}'
 wf_case "the workflow passes the title through the environment" wf_has 'PR_TITLE: ${{ github.event.pull_request.title }}'
 wf_case "the workflow passes the body through the environment" wf_has 'PR_BODY: ${{ github.event.pull_request.body }}'
@@ -713,7 +722,29 @@ wf_case "the workflow runs the check script" wf_has 'bash .github/scripts/pr-des
 wf_case "the workflow reads the repository only" wf_has 'contents: read'
 wf_case "the workflow is not pull_request_target" bash -c '! grep -qF pull_request_target "$1"' _ "$WF"
 # no expression with the title or the body in a run: line (they are text of a user)
-wf_case "no run: line of the workflow holds the title or the body" bash -c '! grep -E "^[[:space:]]*(- )?run:.*github\.event\.pull_request\.(title|body)" "$1"' _ "$WF"
+# The three values of a user (title, body, branch) stand only on their three env lines, on no other
+# line of the workflow: not in a `run:` line of any form, nor in a block scalar, `if:`, `with:` or
+# the concurrency group.
+wf_user_text_only_in_env() {
+  local bad
+  bad="$(grep -nE '\$\{\{[^}]*(github\.event\.pull_request\.(title|body|head\.ref)|github\.head_ref)' "$1" |
+    grep -vE '^[0-9]+: +PR_(TITLE|BRANCH|BODY): \$\{\{ github\.event\.pull_request\.(title|head\.ref|body) \}\}$' || true)"
+  [ -z "$bad" ]
+}
+wf_case "no line of the workflow but the three env lines holds the title, the body or the branch" wf_user_text_only_in_env "$WF"
+# The guard fails on the plants a reader would worry about: a block-scalar step, a single-line run,
+# the branch and the head_ref form.
+plant() {
+  local f="$tmp/plant.yml"
+  cp "$WF" "$f"
+  printf '%s\n' "$@" >>"$f"
+  ! wf_user_text_only_in_env "$f"
+}
+wf_case "the guard fails on a block-scalar run with the title on the next line" plant '      - run: |' '          echo "${{ github.event.pull_request.title }}"'
+wf_case "the guard fails on a single-line run with the body" plant '      - run: echo "${{ github.event.pull_request.body }}"'
+wf_case "the guard fails on the branch in a run line" plant '      - run: git checkout "${{ github.event.pull_request.head.ref }}"'
+wf_case "the guard fails on github.head_ref" plant '      - run: echo "${{ github.head_ref }}"'
+wf_case "the guard fails on the title in an if: line" plant '        if: ${{ contains(github.event.pull_request.title, '"'x'"') }}'
 
 # ---------- claims ----------
 

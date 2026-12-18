@@ -30,7 +30,8 @@
 #     at most 250 commits of a PR, so on a larger PR the rest would go unchecked);
 #   - the head commit has no check run, a run is not completed, a run is completed with a
 #     conclusion other than success or skipped, a required check (build, bootstrapper-test: the
-#     checks main requires, RULES.md L § 7 (2)) has no run on the head, or a required check's run
+#     checks main requires, RULES.md L § 7 (2); and description, which RULES.md L § 14 (2) adds)
+#     has no run on the head, or a required check's run
 #     is not completed with the conclusion success. The Bootstrapper and pack jobs skip by
 #     design, so a skipped run of another name is accepted; neutral, cancelled and failed are not;
 #   - CHANGELOG.md, as the merge will leave it, has no line that names (`#N`) a merged PR other
@@ -91,7 +92,7 @@ edition_branch_re='^chore/rules-edition-[A-Za-z0-9._-]+$'
 edition_title_re='^chore\(rules\): take Rules edition [A-Za-z0-9._-]+$'
 edition_files_re='^bootstrap/stubs/rules/.+$'
 # The checks that main requires (RULES.md L § 7 (2)); a skipped run of another name is accepted.
-required_checks=(build bootstrapper-test)
+required_checks=(build bootstrapper-test description)
 
 # ---------- arguments ----------
 
@@ -229,8 +230,16 @@ if [ "$pr_ok" = 1 ]; then
   cs_re="^Claude-Session: ${link_re}[[:space:]]*\$"
   # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
   lacking='select(((.commit.message // "") | split("\n") | map(select(test($re))) | length) == 0) | .sha[0:7]'
-  no_sid="$(jq -r --arg re "$sid_re" "$lacking" "$commits" | paste -sd, - | sed 's/,/, /g')"
-  no_cs="$(jq -r --arg re "$cs_re" "$lacking" "$commits" | paste -sd, - | sed 's/,/, /g')"
+  # A jq failure (a message that is not a string) refuses: an empty list means "every commit has the
+  # trailer", so it must never come from an error.
+  if no_sid_all="$(jq -r --arg re "$sid_re" "$lacking" "$commits" 2>&1)" && no_cs_all="$(jq -r --arg re "$cs_re" "$lacking" "$commits" 2>&1)"; then
+    no_sid="$(paste -sd, - <<<"$no_sid_all" | sed 's/,/, /g')"
+    no_cs="$(paste -sd, - <<<"$no_cs_all" | sed 's/,/, /g')"
+  else
+    no_sid=""
+    no_cs=""
+    reasons+=("cannot judge the trailers of the commits of PR #$pr: ${no_sid_all:-}${no_cs_all:-}") # rule: trailers-judge
+  fi
   read_count="$(wc -l <"$commits" | tr -d '[:space:]')"
   # The endpoint lists at most 250 commits of a PR; the commit count of the PR object is the only
   # way to see that commits were left out. Fail closed: refuse unless every commit was read.

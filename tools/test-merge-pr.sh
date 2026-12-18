@@ -206,12 +206,18 @@ Session: $LINK, session ID $DEFAULT_SID."
 
 # set_checks <file> <total> then triples <name> <status> <conclusion ('' for none)>
 set_checks() {
-  local f="$1" total="$2" arr='[]'
+  local f="$1" total="$2" arr='[]' named=0
   shift 2
   while [ $# -gt 0 ]; do
+    [ "$1" = description ] && named=1
     arr=$(jq -c --arg n "$1" --arg s "$2" --arg c "$3" '. + [{name:$n,status:$s,conclusion:(if $c == "" then null else $c end),completed_at:(if $s == "completed" then "2026-12-07T10:00:00Z" else null end)}]' <<<"$arr")
     shift 3
   done
+  # The description check is a required check too: a head with runs has a green one, unless the
+  # call names its own (a case about that check) or sets NO_DESCRIPTION_RUN=1.
+  if [ "$named" = 0 ] && [ "$arr" != '[]' ] && [ "${NO_DESCRIPTION_RUN:-0}" != 1 ]; then
+    arr=$(jq -c '. + [{name:"description",status:"completed",conclusion:"success",completed_at:"2026-12-07T10:00:00Z"}]' <<<"$arr")
+  fi
   jq -n --argjson t "$total" --argjson a "$arr" '{total_count:$t,check_runs:$a}' >"$f"
 }
 
@@ -491,6 +497,26 @@ set_checks "$d/checks-1.json" 1 pack-web completed success
 expect_refused "a head with runs but none of the required checks is refused, naming both" "$d" "no run of the required check build"
 if has "$err" "no run of the required check bootstrapper-test"; then ok "both missing required checks are named"; else bad "both missing required checks are named" "$err"; fi
 
+d=$(new_case check-description-missing)
+NO_DESCRIPTION_RUN=1 set_checks "$d/checks-1.json" 2 build completed success bootstrapper-test completed success
+expect_refused "a head with no run of the description check is refused" "$d" "no run of the required check description"
+
+d=$(new_case check-description-skipped)
+set_checks "$d/checks-1.json" 3 build completed success bootstrapper-test completed success description completed skipped
+expect_refused "a skipped description check is refused, as a skipped build is" "$d" "description"
+
+d=$(new_case check-description-failed)
+set_checks "$d/checks-1.json" 3 build completed success bootstrapper-test completed success description completed failure
+expect_refused "a failed description check is refused" "$d" "description"
+
+d=$(new_case check-description-green)
+set_checks "$d/checks-1.json" 3 build completed success bootstrapper-test completed success description completed success
+expect_merged "a green description check is accepted" "$d"
+
+d=$(new_case commit-message-not-string)
+printf '[%s,{"sha":"c000002222222222222222222222222222222222","commit":{"message":5}}]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" >"$d/commits-1.json"
+expect_refused "a commit whose message is not a string is refused, not counted as having its trailers" "$d" "cannot judge the trailers"
+
 d=$(new_case env-unset)
 SID=""
 expect_refused "an unset CLAUDE_CODE_SESSION_ID is refused" "$d" "CLAUDE_CODE_SESSION_ID is not set"
@@ -753,7 +779,7 @@ page_commits "$d" 1 100 1
 page_commits "$d" 2 1 101
 set_commit_count "$d" 101
 jq -n '[range(0;100) | {name:(if . == 0 then "build" else "job" + tostring end),status:"completed",conclusion:"success"}] | {total_count:101,check_runs:.}' >"$d/checks-1.json"
-jq -n '{total_count:101,check_runs:[{name:"bootstrapper-test",status:"completed",conclusion:"success"}]}' >"$d/checks-2.json"
+jq -n '{total_count:101,check_runs:[{name:"bootstrapper-test",status:"completed",conclusion:"success"},{name:"description",status:"completed",conclusion:"success"}]}' >"$d/checks-2.json"
 expect_merged "more than one page of commits and of check runs merges (a required check on page 2 counts)" "$d"
 calls=$(cat "$d/calls.log")
 if has "$calls" "pulls/7/commits?per_page=100&page=2" && has "$calls" "check-runs?per_page=100&page=2"; then
