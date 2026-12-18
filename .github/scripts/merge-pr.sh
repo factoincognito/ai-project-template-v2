@@ -5,7 +5,16 @@
 # Usage:
 #   merge-pr.sh PR_NUMBER --session-link URL --message-file FILE
 #               [--repo OWNER/REPO] [--co-author 'NAME <EMAIL>'] [--expect-head SHA] [--dry-run]
+#   merge-pr.sh --check PR_NUMBER [--repo OWNER/REPO]
 #
+#   --check         reads the PR as for a merge and merges nothing (PBI-1.93, the lock): it needs
+#                   no --session-link, --message-file or CLAUDE_CODE_SESSION_ID and refuses them,
+#                   --co-author, --expect-head and --dry-run, and it leaves out the rules on those
+#                   three and the rule that every check run of the head is green (main requires
+#                   its checks itself). It prints each reason as an `error:` line on stderr and one
+#                   line on stdout, `<state> <head SHA or -> <description of at most 140
+#                   characters>`, state success (exit 0), failure (exit 1) or pending (exit 3: a
+#                   check run of the head is not completed and no rule is broken)
 #   --session-link  the link of the session that merges (https://claude.ai/code/session_<id>)
 #   --message-file  the body of the squash message, without trailers; it must not be empty and
 #                   must not hold a Session-ID:, Claude-Session: or Co-Authored-By: line
@@ -76,9 +85,13 @@
 # Only `gh api` is used (REST; no `gh pr`, no GraphQL), and the message goes to GitHub as
 # `-F commit_message=@FILE`, never through a shell string. jq and gh are needed.
 #
-# Exit codes: 0 merged (or a dry run that would merge), 1 refused or failed, 2 a usage error.
+# Exit codes: 0 merged (or a dry run that would merge), 1 refused or failed, 2 a usage error;
+# with --check, 0 no rule is broken, 1 a rule is broken, 2 a usage error, 3 pending.
 # Output: the merge commit SHA alone on stdout; everything else on stderr. A dry run prints the
-# title and the message on stdout.
+# title and the message on stdout. With --check, the one line above is the whole of stdout.
+# The check runs named `lock` and `lock-run` (the lock workflow's own job) are left out of every
+# rule here, in both modes: that workflow runs on the events that change the verdict, and its own
+# result is the commit status `lock`.
 #
 # Each refusal rule is one line that ends in `# rule: <name>`, so that a test can remove it.
 set -uo pipefail
@@ -86,6 +99,7 @@ set -uo pipefail
 usage_error() {
   echo "error: $*" >&2
   echo "usage: merge-pr.sh PR_NUMBER --session-link URL --message-file FILE [--repo OWNER/REPO] [--co-author 'NAME <EMAIL>'] [--expect-head SHA] [--dry-run]" >&2
+  echo "       merge-pr.sh --check PR_NUMBER [--repo OWNER/REPO]" >&2
   exit 2
 }
 
@@ -110,9 +124,19 @@ expect_head_given=0
 session_link=""
 message_file=""
 dry_run=0
+check=0
+check_pr=""
+merge_only=() # the flags given that only a merge takes
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --check)
+      [ "$#" -ge 2 ] || usage_error "--check needs a PR number"
+      [ "$check" = 0 ] || usage_error "--check was given twice"
+      check=1
+      check_pr="$2"
+      shift 2
+      ;;
     --session-link | --message-file | --repo | --co-author | --expect-head)
       [ "$#" -ge 2 ] || usage_error "$1 needs a value"
       case "$1" in
@@ -125,10 +149,12 @@ while [ "$#" -gt 0 ]; do
           expect_head_given=1
           ;;
       esac
+      [ "$1" = --repo ] || merge_only+=("$1")
       shift 2
       ;;
     --dry-run)
       dry_run=1
+      merge_only+=("$1")
       shift
       ;;
     -*) usage_error "unknown flag: $1" ;;
@@ -140,11 +166,18 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+if [ "$check" = 1 ]; then
+  [ -z "$pr" ] || usage_error "--check takes its PR number as its value; a second PR number was given: $pr"
+  [ "${#merge_only[@]}" = 0 ] || usage_error "--check does not take ${merge_only[*]}: it merges nothing"
+  pr="$check_pr"
+fi
 [ -n "$pr" ] || usage_error "the PR number is missing"
 [[ "$pr" =~ ^[0-9]+$ ]] || usage_error "the PR number is not a number: $pr"
-[ -n "$session_link" ] || usage_error "--session-link is required"
-[ -n "$message_file" ] || usage_error "--message-file is required"
-[[ "$session_link" =~ ^${link_re}$ ]] || usage_error "--session-link is not a session link (https://claude.ai/code/session_<id>): $session_link"
+if [ "$check" = 0 ]; then
+  [ -n "$session_link" ] || usage_error "--session-link is required"
+  [ -n "$message_file" ] || usage_error "--message-file is required"
+  [[ "$session_link" =~ ^${link_re}$ ]] || usage_error "--session-link is not a session link (https://claude.ai/code/session_<id>): $session_link"
+fi
 [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || usage_error "--repo is not OWNER/REPO: $repo"
 [[ "$co_author" =~ ^[^\<\>]+\ \<[^\<\>\ ]+@[^\<\>\ ]+\>$ ]] || usage_error "--co-author is not 'NAME <EMAIL>': $co_author"
 [ "$expect_head_given" = 0 ] || [[ "$expect_head" =~ ^[0-9a-fA-F]{7,40}$ ]] || usage_error "--expect-head is not 7 to 40 hexadecimal characters: $expect_head"
@@ -159,13 +192,15 @@ reasons=()
 # ---------- what comes from this side: the session ID and the message file ----------
 
 sid="${CLAUDE_CODE_SESSION_ID:-}"
-[ -n "$sid" ] || reasons+=("CLAUDE_CODE_SESSION_ID is not set")                                          # rule: env-unset
-[ -z "$sid" ] || [[ "$sid" =~ ^${uuid_re}$ ]] || reasons+=("CLAUDE_CODE_SESSION_ID is not a UUID: $sid") # rule: env-uuid
+if [ "$check" = 0 ]; then
+  [ -n "$sid" ] || reasons+=("CLAUDE_CODE_SESSION_ID is not set")                                          # rule: env-unset
+  [ -z "$sid" ] || [[ "$sid" =~ ^${uuid_re}$ ]] || reasons+=("CLAUDE_CODE_SESSION_ID is not a UUID: $sid") # rule: env-uuid
+fi
 
 body_text=""
 readable=0
-{ [ -f "$message_file" ] && [ -r "$message_file" ]; } && readable=1
-[ "$readable" = 1 ] || reasons+=("cannot read the message file: $message_file") # rule: message-read
+{ [ "$check" = 0 ] && [ -f "$message_file" ] && [ -r "$message_file" ]; } && readable=1
+[ "$check" = 1 ] || [ "$readable" = 1 ] || reasons+=("cannot read the message file: $message_file") # rule: message-read
 if [ "$readable" = 1 ]; then
   body_text="$(cat "$message_file")"
   [[ "$body_text" =~ [^[:space:]] ]] || reasons+=("the message file is empty: $message_file")                                                                      # rule: message-empty
@@ -369,7 +404,7 @@ if [ "$pr_ok" = 1 ] && [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
       reasons+=("cannot read the check runs of ${head:0:7} (page $page): $resp") # rule: checks-read
       break
     fi
-    jq -c '.check_runs[]' <<<"$resp" >>"$runs"
+    jq -c '.check_runs[] | select(.name != "lock" and .name != "lock-run")' <<<"$resp" >>"$runs"
     [ "$(jq '.check_runs | length' <<<"$resp")" -ge 100 ] || break
     page=$((page + 1))
     if [ "$page" -gt 50 ]; then
@@ -380,15 +415,22 @@ if [ "$pr_ok" = 1 ] && [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
 
   # A run is fine when it is completed with success, or with skipped when it is not a required
   # check (the Bootstrapper and pack jobs skip by design); any other run is listed.
-  required_json="$(printf '%s\n' "${required_checks[@]}" | jq -R . | jq -sc .)"
-  # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
-  not_success="$(jq -r --argjson req "$required_json" 'select(.status != "completed" or (.conclusion != "success" and ((.conclusion == "skipped" and ((.name as $n | $req | index($n)) == null)) | not))) | "\(.name) (\(.status), \(.conclusion // "no conclusion"))"' "$runs" | paste -sd';' - | sed 's/;/; /g')"
-  [ -s "$runs" ] || reasons+=("no check run on the head ${head:0:7}")                                                                                                                              # rule: checks-none
-  [ -z "$not_success" ] || reasons+=("check runs on the head ${head:0:7} that are not completed with the conclusion success (skipped is accepted for a check that is not required): $not_success") # rule: checks-state
-  if [ -s "$runs" ]; then
-    for req in "${required_checks[@]}"; do
-      jq -e --arg n "$req" 'select(.name == $n)' "$runs" >/dev/null 2>&1 || reasons+=("no run of the required check $req on the head ${head:0:7}") # rule: checks-required
-    done
+  # With --check, a run that is not completed makes the result pending, and the rules on the state
+  # of the runs are left out (main requires its checks itself).
+  pending=""
+  if [ "$check" = 1 ]; then
+    pending="$(jq -r 'select(.status != "completed") | "\(.name) (\(.status))"' "$runs" | paste -sd';' - | sed 's/;/; /g')"
+  else
+    required_json="$(printf '%s\n' "${required_checks[@]}" | jq -R . | jq -sc .)"
+    # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
+    not_success="$(jq -r --argjson req "$required_json" 'select(.status != "completed" or (.conclusion != "success" and ((.conclusion == "skipped" and ((.name as $n | $req | index($n)) == null)) | not))) | "\(.name) (\(.status), \(.conclusion // "no conclusion"))"' "$runs" | paste -sd';' - | sed 's/;/; /g')"
+    [ -s "$runs" ] || reasons+=("no check run on the head ${head:0:7}")                                                                                                                              # rule: checks-none
+    [ -z "$not_success" ] || reasons+=("check runs on the head ${head:0:7} that are not completed with the conclusion success (skipped is accepted for a check that is not required): $not_success") # rule: checks-state
+    if [ -s "$runs" ]; then
+      for req in "${required_checks[@]}"; do
+        jq -e --arg n "$req" 'select(.name == $n)' "$runs" >/dev/null 2>&1 || reasons+=("no run of the required check $req on the head ${head:0:7}") # rule: checks-required
+      done
+    fi
   fi
 fi
 
@@ -548,9 +590,40 @@ if [ "$pr_ok" = 1 ]; then
       [[ "$vbody" =~ $uuid_re ]] || reasons+=("the latest Crog review: comment has no session ID in UUID form")                         # rule: verdict-uuid
       grep -qiF -- "threat model" <<<"$vbody" || reasons+=("the latest Crog review: comment holds no statement of the threat model")    # rule: verdict-threat
       last_ci="$(jq -r 'select(.name != "description") | .completed_at // empty' "$runs" 2>&1 | sort | tail -n 1)"
-      { [[ "$last_ci" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$ ]] && [[ "$vtime" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$ ]] && ! [[ "$vtime" < "$last_ci" ]]; } || reasons+=("the latest Crog review: comment was posted at $vtime, not after the last check run of the head finished ($last_ci)") # rule: verdict-after-ci
+      { [ -n "${pending:-}" ] || { [[ "$last_ci" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$ ]] && [[ "$vtime" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$ ]] && ! [[ "$vtime" < "$last_ci" ]]; }; } || reasons+=("the latest Crog review: comment was posted at $vtime, not after the last check run of the head finished ($last_ci)") # rule: verdict-after-ci
     fi
   fi
+fi
+
+# ---------- --check: one line for the lock, nothing merged ----------
+
+if [ "$check" = 1 ]; then
+  head_out="$head"
+  [[ "$head_out" =~ ^[0-9a-f]{40}$ ]] || head_out="-"
+  if [ "${#reasons[@]}" -gt 0 ]; then
+    for r in "${reasons[@]}"; do
+      echo "error: $r" >&2
+    done
+    echo "refused: nothing was merged (${#reasons[@]} reason(s))" >&2
+    if [ "${#reasons[@]}" = 1 ]; then desc="1 reason: ${reasons[0]}"; else desc="${#reasons[@]} reasons: ${reasons[0]}"; fi
+    state_out=failure
+    rc_out=1
+  elif [ -n "$pending" ]; then
+    echo "pending: check runs of the head are not completed: $pending" >&2
+    desc="check runs not completed: $pending"
+    state_out=pending
+    rc_out=3
+  else
+    echo "ok: no rule of the merge is broken for PR #$pr at ${head:0:7}; nothing was merged" >&2
+    desc="no rule of the merge is broken"
+    state_out=success
+    rc_out=0
+  fi
+  # one line of at most 140 bytes, the limit of a commit status description
+  desc="$(printf '%s' "$desc" | LC_ALL=C tr '\n\r\t' '   ' | LC_ALL=C tr -d '\000-\037\177')"
+  [ "${#desc}" -le 140 ] || desc="$(printf '%s' "$desc" | LC_ALL=C cut -c1-137)..."
+  printf '%s %s %s\n' "$state_out" "$head_out" "$desc"
+  exit "$rc_out"
 fi
 
 # ---------- refuse, all reasons together ----------
