@@ -7,6 +7,7 @@ A bootstrapped project records the tag it was built from.
 ## [Unreleased]
 
 ### Added
+- `.github/scripts/merge-pr.sh --check PR`, which reads a PR as for a merge and merges nothing, and `.github/workflows/lock.yml`, which runs it on the events that change the verdict and sets the commit status `lock` on the head (not a required check of `main` yet), with the wiring test `tools/test-lock-workflow.sh` in the `build` job and the `--check` cases of `tools/test-merge-pr.sh`; the merge script leaves the lock's own check runs out of its rules (PBI-1.93, #579)
 - `tools/merge-main.sh`, which merges main into a branch with the session's trailers on the merge commit, with its tests (`tools/test-merge-main.sh`) wired into the Bootstrapper workflow; `.github/scripts/merge-pr.sh` refuses a PR with a force-pushed head, an earlier verdict without a threat model, a comment of the author's account without session link and ID, or a `STATUS.md` whose "Last update" is before the day of the claim (PBI-1.92, #571)
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
