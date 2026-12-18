@@ -140,6 +140,9 @@ problems() {
     echo "the job fetches or runs something of the PR"
   fi
 
+  # the pull request that adds --check meets a default branch without it: the job must end green then
+  has_code -qF 'has no --check yet' || echo "no guard for a default branch whose merge script has no --check yet (the job would fail on the pull request that adds it)"
+
   # queue: one run for a PR at a time, none cancelled (a cancelled run would leave a pending status)
   has_code -qE '^[[:space:]]+group:.*(pull_request\.number|issue\.number)' || echo "the concurrency group is not per pull request"
   has_code -qE '^[[:space:]]+cancel-in-progress:[[:space:]]*false[[:space:]]*$' || echo "cancel-in-progress is not false"
@@ -201,6 +204,7 @@ if [ -f "$LOCK" ]; then
   mutate "the job renamed" 's/^  lock-run:/  lock:/'
   mutate "the script not run" 's/merge-pr\.sh --check/merge-pr.sh --dry-run/'
   mutate "the status context renamed" 's/context=lock/context=locked/'
+  mutate "the guard removed" 's/has no --check yet/has it/'
   mutate "the group not per PR" 's/^(  group: ).*/\1lock/'
   mutate "cancel in progress" 's/cancel-in-progress: false/cancel-in-progress: true/'
 fi

@@ -74,6 +74,13 @@ jobs:
             echo "pull request #$pr is $pr_state: nothing to set"
             exit 0
           fi
+          # The pull request that adds --check runs this job against a default branch whose script
+          # has no --check yet; it sets no status then, and its job must not fail, or the merge
+          # script of main would refuse that pull request for a red check run.
+          if ! grep -qF -- '    --check)' .github/scripts/merge-pr.sh; then
+            echo "::warning::the merge script of the default branch has no --check yet: the status lock is not set"
+            exit 0
+          fi
           rc=0
           line="$(bash .github/scripts/merge-pr.sh --check "$pr" --repo "$REPO")" || rc=$?
           echo "merge-pr.sh --check exited $rc: $line"
