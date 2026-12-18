@@ -961,6 +961,51 @@ else
   failed=$((failed + 1))
 fi
 
+# ---------- the template (PBI-1.91) ----------
+# The PR template that ships with a bootstrapped project: it has the parts the check demands, and
+# untouched it fails the check (its comments are not text, its empty row is not a row).
+
+TEMPLATE="$HERE/../.github/PULL_REQUEST_TEMPLATE.md"
+if [ -f "$TEMPLATE" ]; then
+  T=$(cat "$TEMPLATE")
+  expect "the untouched template fails a code PR on all six rules (its comments are not text, its empty row is not a row)" "$CODE" "feat(x): change" "$T" 1 6 \
+    "$M_LINK" "$M_ID" "$M_REVIEWER" "$M_TESTED" "$M_COVERAGE" "$M_RED"
+  expect "the untouched template fails a prose PR on the four rules that apply" "$PROSE" "docs(x): change" "$T" 1 4 \
+    "$M_LINK" "$M_ID" "$M_REVIEWER" "$M_TESTED"
+  for h in 'look at closely' 'tested' 'coverage' 'red run'; do
+    found=$(grep -ci "^#.*$h" "$TEMPLATE") || true
+    if [ "$found" -ge 1 ]; then
+      echo "ok   the template has a heading with '$h'"
+      pass=$((pass + 1))
+    else
+      echo "FAIL the template has a heading with '$h'"
+      failed=$((failed + 1))
+    fi
+  done
+  last=$(grep -v '^[[:space:]]*$' "$TEMPLATE" | tail -1)
+  if [ "$last" = 'Session: <session link>, session ID <session ID>.' ]; then
+    echo "ok   the template ends with the session line"
+    pass=$((pass + 1))
+  else
+    echo "FAIL the template ends with the session line (last line: $last)"
+    failed=$((failed + 1))
+  fi
+  # The template with its placeholders filled in and one line of text under each heading passes
+  FILLED=$(printf '%s\n' "$T" | sed -e "s|<session link>|$SESSION_LINK|" -e "s|<session ID>|$SESSION_UUID|" \
+    -e '/^## .*look at closely/a\
+Text.' -e '/^## .*[Tt]ested/a\
+Text.' -e '/^## .*[Cc]overage/a\
+\
+| a | b | c |\
+|---|---|---|\
+| d | e | f |' -e '/^## Red run/a\
+Text.')
+  ok_case "the template filled in passes a code PR" "$CODE" "$FILLED"
+else
+  echo "FAIL the template is at $TEMPLATE"
+  failed=$((failed + 1))
+fi
+
 echo
 echo "passed: $pass, failed: $failed"
 [ "$failed" = 0 ]
