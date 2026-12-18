@@ -1,0 +1,92 @@
+name: Lock
+
+# The lock (PBI-1.93): sets the commit status `lock` on the head of a pull request. The state is
+# the result of `.github/scripts/merge-pr.sh --check`: success when no rule of the merge is broken
+# (the rules of the script, minus the three it cannot judge before a merge and the rule that every
+# check run is green, which main's required checks cover), failure when one is (the first reason and
+# their number are the description), pending while a check run of the head is not completed. It is
+# a commit status, not a check run: it can be made a required check of main without a check run
+# of the same name being read as a run of the head. It is not a required check yet (PBI-1.93 (c);
+# RULES.md L § 7 (2)). Template-only: this file is not in bootstrap/manifest.txt and never ships.
+# Its wiring is pinned by tools/test-lock-workflow.sh.
+#
+# The workflow runs for events of a public repository, on text that strangers can write. So the job
+# has `statuses: write` and read access and nothing else; it checks out the default branch and never
+# a ref of the pull request, so the script it runs is main's; it reads the pull request and its
+# comments only through the API; and the pull request number and the commit SHA reach the commands
+# through env. No title, branch name, comment or description is in an expression.
+#
+# A run for a `pull_request` event takes this file from the pull request's merge commit, so a pull
+# request that changes it can set the status itself, as one that changes ci.yml can set `build`.
+# The `issue_comment` and `workflow_run` runs take it from main and set the true state again.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  issue_comment:
+    types: [created, edited, deleted]
+  workflow_run:
+    workflows: [CI, Packs, Bootstrapper, "PR description"]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  checks: read
+  statuses: write
+
+# One run for a pull request at a time. A run that waits is replaced by a newer one; a run that is
+# going is never cancelled, so the status is never left at the state of a run that stopped half way.
+concurrency:
+  group: lock-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  lock-run:
+    if: github.event_name != 'issue_comment' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Set the status lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number }}
+          EVENT_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          pr="$PR_NUMBER"
+          if [ -z "$pr" ] && [ -n "$EVENT_HEAD_SHA" ]; then
+            pr="$(gh api "repos/$REPO/commits/$EVENT_HEAD_SHA/pulls" --jq '[.[] | select(.state == "open")][0].number // empty')"
+          fi
+          if [ -z "$pr" ]; then
+            echo "no open pull request for this event: nothing to set"
+            exit 0
+          fi
+          pr_state="$(gh api "repos/$REPO/pulls/$pr" --jq .state)"
+          if [ "$pr_state" != open ]; then
+            echo "pull request #$pr is $pr_state: nothing to set"
+            exit 0
+          fi
+          rc=0
+          line="$(bash .github/scripts/merge-pr.sh --check "$pr" --repo "$REPO")" || rc=$?
+          echo "merge-pr.sh --check exited $rc: $line"
+          read -r state sha description <<<"$line"
+          case "$rc:$state" in
+            0:success | 1:failure | 3:pending) ;;
+            *)
+              echo "error: exit $rc with the state '$state' is not one that --check gives"
+              exit 1
+              ;;
+          esac
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "error: --check named no head commit ($sha), so there is no commit to set the status on"
+            exit 1
+          fi
+          gh api -X POST "repos/$REPO/statuses/$sha" -f state="$state" -f context=lock -f description="$description" -f target_url="$RUN_URL"

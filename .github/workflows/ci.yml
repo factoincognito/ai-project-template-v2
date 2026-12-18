@@ -59,6 +59,8 @@ jobs:
         run: bash tools/check-status.sh
       - name: Check the triggers of ci.yml and packs.yml
         run: bash tools/test-ci-triggers.sh
+      - name: Check the wiring of lock.yml
+        run: bash tools/test-lock-workflow.sh
       - name: Check the Rules edition
         run: bash .github/scripts/check-rules-edition.sh --template bootstrap/stubs/rules
       - name: Lint the scripts with shellcheck
