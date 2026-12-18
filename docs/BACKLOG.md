@@ -400,17 +400,6 @@ to fall out of a chat session.
 
 - **[NEXT] PBI-1.91** (follow-up of PBI-1.90; Clead, 2026-12-18) — The `.github/PULL_REQUEST_TEMPLATE.md` that ships with a bootstrapped project lacks the parts `pr-description-check.sh` demands of a code PR: "How tested", "What the reviewer should look at closely" and the session lines. PBI-1.90 ported the check without its tests of the template, because the shipped one fails them. Done when: the shipped template has those parts, `bootstrap/test-bootstrap-project.sh` pins them, and the check's tests of the template are added to `tools/test-pr-description-check.sh`. Whether a bootstrapped project also gets the check itself is a separate decision for Adam.
 
-- **[NEXT] PBI-1.92** (product office PO-226, from the incremental audit of 2026-12-18; Adam, 2026-12-18 08:09, by voice: "to the extent that you can", with a reasonable build time) — Mechanisms for the audit findings that `merge-pr.sh` (PBI-1.90) does not prevent. Already prevented at the merge: F8 for commits, squash commits and descriptions, F9, F13, F15, F16, F20, F22, and F17 for the final verdict. Not mechanizable: F23 (unrelated changes in one PR), which stays with the reviewer.
-  - (a) F19, P-2 § 7 (2): the script refuses a merge when the timeline of the PR has a `head_ref_force_pushed` event, edition PRs included.
-  - (b) F17, P-3 § 3 (1): the script refuses when any `Crog review:` comment, not only the latest, holds no statement of the threat model.
-  - (c) F8, P-2 § 4 (1): the script refuses when a comment by the account that opened the PR names no session link or no session ID; comments of other accounts are not asked for either.
-  - (d) F21, P-9 § 6 (4): the script refuses when the PR changes `STATUS.md` and its `Last update: YYYY-MM-DD` line at the head is missing or dates before the day of the PR's first commit. A changed-line rule was dropped: a PR on a day that `Last update` already holds changes no such line (#570 was one).
-  - (e) F18, P-2 § 7 (1): `tools/merge-main.sh` merges `origin/main` into the current branch with a message that carries both trailers (the session link as an argument, the ID from `CLAUDE_CODE_SESSION_ID`), refuses a dirty tree or a detached HEAD, leaves a conflict for the session to resolve with the same message, and never rebases or force-pushes. `RULES.md` L § 14 (4) has a session update its branch with it and in no other way.
-  - Build time: the new tests run in the existing `scripts-test` job, which runs beside the shards, so the build is not longer by more than the seconds of the new suite (`tools/test-merge-main.sh`, under coverage and in the gate); no new job.
-  - Not built: a lock. The script is a rule that a session can skip, and a merge by hand is possible. A lock would be a required check that runs the same rules on the PR and a branch protection that requires it; that is a workflow and a setting of the repository, left to Adam's decision.
-  - Done when: (a) to (e) are on `main` with tests that fail without each, a real run is green, `RULES.md` L § 14 (4) is in, and the PR that adds them is merged with the script.
-  - Approved: Adam, 2026-12-18 08:09, "Yeah, to the extent that you can. I mean, if there's something that you can't for whatever reason, then we'll have to live with it. But I want to the biggest extent possible."; the adaptation to a reasonable build time is his, same message.
-
 ---
 
 ## Moved from the product office (2026-11-08)
