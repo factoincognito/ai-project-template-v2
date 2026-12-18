@@ -12,11 +12,13 @@ A bootstrapped project records the tag it was built from.
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- Backlog: PBI-1.98 done and moved to `docs/BACKLOG-DONE.md`: the two residuals of the lock job's `issue_comment` events accepted and recorded, and the gate line of PBI-1.93 no longer waits for it (#591)
 - `.github/scripts/merge-pr.sh` takes a `Crog review:` comment as a verdict, and counts it in the threat-model rule, only when its `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR`; a stranger's comment changes nothing in a merge or in `--check` (PBI-1.96, #588)
 - `.github/workflows/lock.yml` posts the status `lock` as `pending` before it runs the check, ends in error when a read, the check or a status POST fails, queues its runs per head and sets the worst state of the open PRs that share a head; the guard for a default branch with no `--check` is removed. `tools/test-lock-run.sh` runs its run block against a fake `gh` in the `build` job, and `tools/test-lock-workflow.sh` pins the changes; its two residuals, for an `issue_comment` event, are PBI-1.98 (PBI-1.94, #584)
 - Backlog: PBI-1.95 marked done and moved to `docs/BACKLOG-DONE.md`; PBI-1.97 added and the `lock.yml` header comment added to PBI-1.94 (#586)
 - `.github/scripts/merge-pr.sh --check` judges the check runs of the head as a merge does, `description` and the `pack-*` runs included, with `lock` and `lock-run` left out; a run not completed, or a required check with no run yet, gives "pending" (PBI-1.95, #585)
 - Backlog: the decision on PBI-1.95 recorded: `--check` judges `description` and the `pack-*` runs too (#583)
+- Rules edition `2026-12-19-29318d8` taken (PR #589)
 - Rules edition `2026-12-18-c686691` taken (PR #587)
 - Backlog: the count lines of PBI-1.82 to PBI-1.84 say that a Rules edition PR needs no review and is not counted (#582)
 - Backlog: the shadow count line of PBI-1.93 corrected (#581)
