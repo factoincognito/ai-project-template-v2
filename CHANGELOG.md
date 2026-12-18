@@ -11,6 +11,7 @@ A bootstrapped project records the tag it was built from.
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- Backlog: PBI-1.89 notes that the reviewer now checks that a PR holds one fix (#577)
 - Backlog: PBI-1.91 marked done and moved to `docs/BACKLOG-DONE.md`; the line of #574 is under Changed (#576)
 - The PR template that ships with a bootstrapped project has a "How tested" heading, a "What the reviewer should look at closely" heading and the session line, as the PR description check demands (PBI-1.91); `tools/test-pr-description-check.sh` tests the template against the check and the bootstrap test pins its headings (#574)
 - Backlog: the counts of the conditions PBI-1.73 and PBI-1.79 to PBI-1.84 added: 10 PRs in a row, 5 gated PRs in a row for the verdict findings, counted after #571 (Adam, 2026-12-18) (#573)
@@ -25,6 +26,7 @@ A bootstrapped project records the tag it was built from.
 - Rules edition `2026-12-07-e78983e` taken (PR #561)
 - Rules edition `2026-12-14-40a6fc8` taken (PR #562)
 - Rules edition `2026-12-17-d41fc97` taken (PR #563)
+- Rules edition `2026-12-18-53e9440` taken (PR #575)
 - React Native pack: the README says how the project layout changes for expo-router (#553)
 - Rules editions `2026-11-18-5e0933f` and `2026-11-18-28f88ba` taken (PRs #467 and #468)
 - Release prep for v2.9.3, v2.9.4 and v2.10.0: the version and changelog lines (PRs #470, #472, #497 and #510)
