@@ -424,7 +424,7 @@ if [ "$pr_ok" = 1 ] && [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
   required_json="$(printf '%s\n' "${required_checks[@]}" | jq -R . | jq -sc .)"
   # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
   not_success="$(jq -r --argjson req "$required_json" --argjson chk "$check" 'select((.status != "completed" and $chk == 0) or (.status == "completed" and .conclusion != "success" and ((.conclusion == "skipped" and ((.name as $n | $req | index($n)) == null)) | not))) | "\(.name) (\(.status), \(.conclusion // "no conclusion"))"' "$runs" | paste -sd';' - | sed 's/;/; /g')"
-  [ "$check" = 1 ] || [ -s "$runs" ] || reasons+=("no check run on the head ${head:0:7}")                                                                                                                              # rule: checks-none
+  [ "$check" = 1 ] || [ -s "$runs" ] || reasons+=("no check run on the head ${head:0:7}")                                                                                                          # rule: checks-none
   [ -z "$not_success" ] || reasons+=("check runs on the head ${head:0:7} that are not completed with the conclusion success (skipped is accepted for a check that is not required): $not_success") # rule: checks-state
   if [ "$check" = 1 ]; then
     pending="$(jq -r 'select(.status != "completed") | "\(.name) (\(.status))"' "$runs" | paste -sd';' - | sed 's/;/; /g')"
