@@ -459,6 +459,7 @@ The findings of the product office's incremental audit of this project that are 
 - **[NEXT] PBI-1.87** (incremental audit of 2026-12-18, finding F21, record `audits/ai-project-template-v2.md` in the product office; not a condition of the accept) — (§ 7): P-9 § 6 (4): #564 changed the "Next step" of `STATUS.md` and left "Last update: 2026-11-23"; the PR that adds this entry sets it. Done when: every PR merged after #564 that changes a field of `STATUS.md` sets "Last update".
 - **[NEXT] PBI-1.88** (incremental audit of 2026-12-18, finding F22, record `audits/ai-project-template-v2.md` in the product office; not a condition of the accept) — (§ 7): P-2 § 3 (2), P-3 § 3 (4): #554 (a shipped `.gitignore` change with a new test) has no test coverage narrative table, and its verdict did not ask for one. Done when: every PR merged after #564 that changes code has the table, or its verdict asks for it.
 - **[NEXT] PBI-1.89** (incremental audit of 2026-12-18, finding F23, record `audits/ai-project-template-v2.md` in the product office; not a condition of the accept) — (§ 7): `RULES.md` § 27 (1): #545 holds three unrelated wording points of three backlog entries (PBI-1.61, 1.64, 1.76). Done when: no PR merged after #564 holds unrelated changes.
+  - Prevention: the review standard of the product office, Process P-3 § 3 (8), has the reviewer check that the diff holds one fix (Adam, 2026-12-18 10:03, "F23 - yes"); it reaches this repository with the Rules edition of #575.
 
 ## Decision log (updated)
 
