@@ -14,6 +14,7 @@ A bootstrapped project records the tag it was built from.
 ### Changed
 - `.github/scripts/merge-pr.sh` takes a `Crog review:` comment as a verdict, and counts it in the threat-model rule, only when its `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR`; a stranger's comment changes nothing in a merge or in `--check` (PBI-1.96, #588)
 - `.github/workflows/lock.yml` posts the status `lock` as `pending` before it runs the check, ends in error when a read, the check or a status POST fails, queues its runs per head and sets the worst state of the open PRs that share a head; the guard for a default branch with no `--check` is removed. `tools/test-lock-run.sh` runs its run block against a fake `gh` in the `build` job, and `tools/test-lock-workflow.sh` pins the changes; its two residuals, for an `issue_comment` event, are PBI-1.98 (PBI-1.94, #584)
+- Backlog: the changelog lines of the edition PRs #587 and #589 and the shadow count of PBI-1.93 (c) recorded (#590)
 - Backlog: PBI-1.95 marked done and moved to `docs/BACKLOG-DONE.md`; PBI-1.97 added and the `lock.yml` header comment added to PBI-1.94 (#586)
 - `.github/scripts/merge-pr.sh --check` judges the check runs of the head as a merge does, `description` and the `pack-*` runs included, with `lock` and `lock-run` left out; a run not completed, or a required check with no run yet, gives "pending" (PBI-1.95, #585)
 - Backlog: the decision on PBI-1.95 recorded: `--check` judges `description` and the `pack-*` runs too (#583)
@@ -37,6 +38,8 @@ A bootstrapped project records the tag it was built from.
 - Rules edition `2026-12-07-e78983e` taken (PR #561)
 - Rules edition `2026-12-14-40a6fc8` taken (PR #562)
 - Rules edition `2026-12-17-d41fc97` taken (PR #563)
+- Rules edition `2026-12-18-c686691` taken (PR #587)
+- Rules edition `2026-12-19-29318d8` taken (PR #589)
 - Rules edition `2026-12-18-53e9440` taken (PR #575)
 - React Native pack: the README says how the project layout changes for expo-router (#553)
 - Rules editions `2026-11-18-5e0933f` and `2026-11-18-28f88ba` taken (PRs #467 and #468)
