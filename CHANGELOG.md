@@ -13,6 +13,7 @@ A bootstrapped project records the tag it was built from.
 
 ### Changed
 - `.github/workflows/lock.yml` posts the status `lock` as `pending` before it runs the check, ends in error when a read, the check or a status POST fails, queues its runs per head and sets the worst state of the open PRs that share a head; the guard for a default branch with no `--check` is removed. `tools/test-lock-run.sh` runs its run block against a fake `gh` in the `build` job, and `tools/test-lock-workflow.sh` pins the changes; its two residuals, for an `issue_comment` event, are PBI-1.97 (PBI-1.94, #584)
+- Backlog: the decision on PBI-1.95 recorded: `--check` judges `description` and the `pack-*` runs too (#583)
 - Backlog: the count lines of PBI-1.82 to PBI-1.84 say that a Rules edition PR needs no review and is not counted (#582)
 - Backlog: the shadow count line of PBI-1.93 corrected (#581)
 - Backlog: the records of the lock (#579): the progress line of PBI-1.93 and the follow-ups PBI-1.94 to PBI-1.96 (#580)
