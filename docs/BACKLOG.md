@@ -398,8 +398,6 @@ third-layer reviewer for complex src PRs.
 Committed follow-up work, not raw ideas — tracked here rather than left
 to fall out of a chat session.
 
-- **[NEXT] PBI-1.91** (follow-up of PBI-1.90; Clead, 2026-12-18) — The `.github/PULL_REQUEST_TEMPLATE.md` that ships with a bootstrapped project lacks the parts `pr-description-check.sh` demands of a code PR: "How tested", "What the reviewer should look at closely" and the session lines. PBI-1.90 ported the check without its tests of the template, because the shipped one fails them. Done when: the shipped template has those parts, `bootstrap/test-bootstrap-project.sh` pins them, and the check's tests of the template are added to `tools/test-pr-description-check.sh`. Whether a bootstrapped project also gets the check itself is a separate decision for Adam.
-
 ---
 
 ## Moved from the product office (2026-11-08)
