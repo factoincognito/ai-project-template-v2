@@ -68,7 +68,8 @@ new_repo() {
 
 # advance_main <dir> <file> <text>: a commit on main in the origin (made through a second clone)
 advance_main() {
-  local c="$tmp/adv-$RANDOM"
+  local c
+  c=$(mktemp -d "$tmp/adv-XXXXXX")
   git clone -q "$(git -C "$1" remote get-url origin)" "$c" 2>/dev/null
   (
     cd "$c" || exit 1

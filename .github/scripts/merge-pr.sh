@@ -52,6 +52,12 @@
 # names), unless its latest "Crog review:" comment is an APPROVE that names the head, the session
 # link and ID and a threat model, and was posted after the last check run (other than the
 # description check) of the head finished (Process P-3 §§ 1 (2), 2 (5), 3 (1)).
+# It also refuses a PR whose timeline has a head_ref_force_pushed event (Process P-2 § 7 (2); a
+# Rules edition PR too), one with a Crog review: comment, the latest or an earlier one, that holds
+# no statement of the threat model (Process P-3 § 3 (1)), one with a comment of the account that
+# opened it that names no session link or no session ID (Process P-2 § 4 (5)), and one that
+# changes STATUS.md (by either name of a rename) and leaves at its head no "Last update:
+# YYYY-MM-DD" line or one dated before the day of the PR's first commit (Process P-9 § 6 (4)).
 # It does not judge a review (Process P-3 has that); it reads what the comment names.
 #
 # A Rules edition PR (RULES.md L § 8: branch chore/rules-edition-<id>, title chore(rules): take
@@ -518,17 +524,22 @@ if [ "$pr_ok" = 1 ]; then
       [ "$bare" = 0 ] || reasons+=("$bare comment(s) of the account $author on PR #$pr hold no session link or no session ID in UUID form (Process P-2 § 4 (5))") # rule: comment-session
     fi
   fi
+  # Every Crog review: comment has a threat model (Process P-3 § 3 (1)), on every PR that has one.
+  # On a PR that needs a review the latest is judged below as its own reason, so only the earlier
+  # ones are counted here.
+  if [ "$cmts_ok" = 1 ]; then
+    if [ -n "${gated:-}" ]; then slice='.[:-1]'; else slice='.'; fi
+    no_threat="$(jq -s -r "[.[] | select((.body // \"\") | startswith(\"Crog review:\"))] | sort_by(.created_at) | $slice | map(select((.body // \"\") | test(\"threat model\"; \"i\") | not)) | length" "$cmts" 2>&1)"
+    if ! [[ "$no_threat" =~ ^[0-9]+$ ]]; then
+      reasons+=("cannot judge the Crog review: comments of PR #$pr: $no_threat") # rule: verdict-threat-judge
+    else
+      [ "$no_threat" = 0 ] || reasons+=("$no_threat Crog review: comment(s) of PR #$pr hold no statement of the threat model (Process P-3 § 3 (1))") # rule: verdict-threat-earlier
+    fi
+  fi
   if [ "$cmts_ok" = 1 ] && [ -n "${gated:-}" ]; then
     verdict="$(jq -s -c '[.[] | select((.body // "") | startswith("Crog review:"))] | sort_by(.created_at) | last // empty' "$cmts")"
     [ -n "$verdict" ] || reasons+=("PR #$pr changes files that need a review ($gated) and has no Crog review: comment") # rule: verdict-none
     if [ -n "$verdict" ]; then
-      # Every earlier verdict has a threat model too (Process P-3 § 3 (1)), not only the latest.
-      no_threat="$(jq -s -r '[.[] | select((.body // "") | startswith("Crog review:"))] | sort_by(.created_at) | .[:-1] | map(select((.body // "") | test("threat model"; "i") | not)) | length' "$cmts" 2>&1)"
-      if ! [[ "$no_threat" =~ ^[0-9]+$ ]]; then
-        reasons+=("cannot judge the earlier Crog review: comments of PR #$pr: $no_threat") # rule: verdict-threat-judge
-      else
-        [ "$no_threat" = 0 ] || reasons+=("$no_threat earlier Crog review: comment(s) of PR #$pr hold no statement of the threat model (Process P-3 § 3 (1))") # rule: verdict-threat-earlier
-      fi
       vbody="$(jq -r '.body' <<<"$verdict")"
       vtime="$(jq -r '.created_at // ""' <<<"$verdict")"
       case "$vbody" in "Crog review: APPROVE"*) ;; *) reasons+=("the latest Crog review: comment of PR #$pr is not an APPROVE") ;; esac # rule: verdict-approve

@@ -1443,6 +1443,25 @@ set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: APPROVE' yes y
 run_helper "$d"
 if [ "$(error_lines)" = 1 ]; then ok "a latest verdict without a threat model is one reason, not two"; else bad "a latest verdict without a threat model is one reason, not two (error lines $(error_lines))" "$err"; fi
 
+d=$(new_case threat-records-earlier)
+set_files "$d" docs/BACKLOG.md
+set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: CHANGES NEEDED' yes yes no)" '2026-12-07T10:01:00Z' "$GOOD_VERDICT" "$AFTER_CI"
+expect_refused "on a records PR an earlier verdict without a threat model is refused" "$d" "threat model"
+
+d=$(new_case threat-records-only)
+set_files "$d" docs/BACKLOG.md
+set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: APPROVE' yes yes no)" "$AFTER_CI"
+expect_refused "on a records PR a verdict without a threat model is refused" "$d" "threat model"
+
+d=$(edition_case threat-edition)
+set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: APPROVE' yes yes no)" "$AFTER_CI"
+expect_refused "on an edition PR a verdict without a threat model is refused" "$d" "threat model"
+
+d=$(new_case threat-records-good)
+set_files "$d" docs/BACKLOG.md
+set_comments "$d" "$GOOD_VERDICT" "$AFTER_CI"
+expect_merged "on a records PR a verdict with a threat model merges" "$d"
+
 d=$(new_case gate-all-threat)
 set_files "$d" src/main.ts
 set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: CHANGES NEEDED' yes yes yes)" '2026-12-07T10:01:00Z' "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: CHANGES NEEDED' yes yes yes)" '2026-12-07T10:02:00Z' "$GOOD_VERDICT" "$AFTER_CI"
@@ -1510,9 +1529,11 @@ set_status "$d" 'Last update: 2026-01-01'
 expect_merged "an old Last update does not matter when the PR does not change STATUS.md" "$d"
 
 d=$(new_case status-in-folder)
-set_files "$d" docs/STATUS.md
+set_files "$d" memory/STATUS.md
 set_status "$d" 'Last update: 2026-01-01'
-if ! has "$(cat "$d/calls.log" 2>/dev/null)" "contents/STATUS.md"; then ok "a STATUS.md in a folder is not the status file (the file is not read)"; else bad "a STATUS.md in a folder is not the status file (the file is not read)"; fi
+: >"$d/status-fails"
+expect_merged "a STATUS.md in a folder is not the status file: a stale date there does not refuse" "$d"
+if ! has "$(cat "$d/calls.log" 2>/dev/null)" "contents/STATUS.md"; then ok "a STATUS.md in a folder is not read"; else bad "a STATUS.md in a folder is not read"; fi
 
 d=$(new_case status-no-line)
 set_files "$d" STATUS.md
