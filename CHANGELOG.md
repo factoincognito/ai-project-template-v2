@@ -10,6 +10,7 @@ A bootstrapped project records the tag it was built from.
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- Backlog: PBI-1.10 marked done and moved to `docs/BACKLOG-DONE.md` (#568)
 - Backlog: PBI-1.90 added, the port of acuteping's merge script and PR description check (#566)
 - Backlog: PBI-1.77, the private-repo choice, added (#528)
 - Rules edition `2026-12-07-9d5ab0f` taken (PR #559)
