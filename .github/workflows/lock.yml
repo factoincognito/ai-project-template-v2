@@ -2,12 +2,13 @@ name: Lock
 
 # The lock (PBI-1.93): sets the commit status `lock` on the head of a pull request. The state is
 # the result of `.github/scripts/merge-pr.sh --check`: success when no rule of the merge is broken
-# (the rules of the script, minus the three it cannot judge before a merge and the rule that every
-# check run is green, which main's required checks cover), failure when one is (the first reason and
-# their number are the description), pending while a check run of the head is not completed. It is
-# a commit status, not a check run: it can be made a required check of main without a check run
-# of the same name being read as a run of the head. It is not a required check yet (PBI-1.93 (c);
-# RULES.md L § 7 (2)). Template-only: this file is not in bootstrap/manifest.txt and never ships.
+# (the rules of the script, minus the three it cannot judge before a merge; the check runs of the
+# head are judged as a merge does, the runs named `lock` and `lock-run` left out), failure when one
+# is (the first reason and their number are the description), pending while a check run of the head
+# is not completed or a required check has no run yet. It is a commit status, not a check run: it
+# can be made a required check of main without a check run of the same name being read as a run of
+# the head. It is not a required check yet (PBI-1.93 (c); RULES.md L § 7 (2)). Template-only: this
+# file is not in bootstrap/manifest.txt and never ships.
 # Its wiring is pinned by tools/test-lock-workflow.sh, the run block by tools/test-lock-run.sh.
 #
 # The job posts `pending` on the head before it runs the check, so a run that stops half way (a
@@ -16,7 +17,7 @@ name: Lock
 # a commit, so a head that two open pull requests share gets the worst state of the two. The head is
 # known before any read for a `pull_request` and a `workflow_run` event (the payload has it). An
 # `issue_comment` event has only the pull request's number, so a failed read of that pull request
-# leaves the status as it was: that residual is PBI-1.97, to be settled before `lock` is required.
+# leaves the status as it was: that residual is PBI-1.98, to be settled before `lock` is required.
 #
 # The workflow runs for events of a public repository, on text that strangers can write. So the job
 # has `statuses: write` and read access and nothing else; it checks out the default branch and never
@@ -47,7 +48,7 @@ permissions:
 # request of its head, so the runs that write one status are one queue: the group is the head SHA
 # where the event has it (`pull_request`, `workflow_run`, a fork's included, whose
 # `pull_requests` is empty). An `issue_comment` event has no head, so its group is the pull request;
-# it can overlap a run of the head's group (PBI-1.97). A run that waits is replaced by a newer
+# it can overlap a run of the head's group (PBI-1.98). A run that waits is replaced by a newer
 # one, which reads later and so judges the same or a newer state; a run that is going is never
 # cancelled, so the status is never left at the state of a run that stopped half way.
 concurrency:
