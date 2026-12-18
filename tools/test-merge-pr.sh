@@ -1,0 +1,1353 @@
+#!/usr/bin/env bash
+# Tests of the merge helper (.github/scripts/merge-pr.sh), with no network.
+# Usage: test-merge-pr.sh [path-to-helper-script]
+#
+# `gh` is a fake: a shell script put first on PATH. It answers the `gh api` calls from files in a
+# case directory, records every call in calls.log, and for the merge call (PUT .../merge) records its
+# arguments in put.args and copies the file named by `-F commit_message=@FILE` to put.message, because
+# the helper's own copy is gone when it exits. The fake refuses anything but `gh api`, and refuses the
+# flags --jq, --paginate and the like, so a helper that used `gh pr`, GraphQL or gh's own paging
+# fails here. A case has a PUT recorded exactly when put.args exists.
+set -uo pipefail
+
+HELPER_ARG="${1:-$(dirname "$0")/../.github/scripts/merge-pr.sh}"
+HELPER="$(cd "$(dirname "$HELPER_ARG")" 2>/dev/null && pwd)/$(basename "$HELPER_ARG")"
+
+pass=0
+failed=0
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+command -v jq >/dev/null 2>&1 || {
+  echo "jq is needed to run these tests"; exit 2
+}
+
+# A helper that does not exist is a red run, not an abort: every case then fails on its own.
+if [ ! -f "$HELPER" ]; then
+  echo "note: helper script not found: $HELPER (every case will fail)"
+fi
+
+DEFAULT_SID='11111111-2222-4333-8444-555555555555'
+LINK='https://claude.ai/code/session_01TESTTESTTESTTEST'
+HEAD_SHA='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+MERGE_SHA='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+HEAD_DATE='2026-12-07T12:00:00Z'
+TEST_MERGE_SHA='cccccccccccccccccccccccccccccccccccccccc'
+BASE_SHA='dddddddddddddddddddddddddddddddddddddddd'
+GOOD_TITLE='feat(calc): add the thing'
+CO_DEFAULT='Claude Sonnet 5.5 <noreply@anthropic.com>'
+BODY_TEXT='Add the thing, with $HOME and `ticks` and "quotes" and a backslash \ in it.
+
+A second paragraph.'
+
+# ---------- the fake gh ----------
+
+mkdir -p "$tmp/fakebin"
+cat >"$tmp/fakebin/gh" <<'FAKE'
+#!/usr/bin/env bash
+d="${FAKE_DIR:?}"
+printf '%s\n' "$*" >> "$d/calls.log"
+[ "${1:-}" = api ] || { echo "fake gh: only 'gh api' is allowed, got: $*" >&2; exit 99; }
+shift
+method=GET
+endpoint=""
+fields=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X | --method) method="$2"; shift 2 ;;
+    -f | -F | --raw-field | --field) fields+=("$2"); shift 2 ;;
+    -*) echo "fake gh: flag not allowed: $1" >&2; exit 98 ;;
+    *)
+      [ -z "$endpoint" ] || { echo "fake gh: two endpoints: $endpoint $1" >&2; exit 98; }
+      endpoint="$1"; shift ;;
+  esac
+done
+path="${endpoint%%\?*}"
+query=""
+[ "$path" = "$endpoint" ] || query="${endpoint#*\?}"
+page=1
+case "&$query&" in
+  *"&page="*) page="${query##*page=}"; page="${page%%&*}" ;;
+esac
+case "$path" in
+  repos/*/*/pulls)
+    if [ -f "$d/closed-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
+    if [ -f "$d/closed-$page.json" ]; then cat "$d/closed-$page.json"; else echo '[]'; fi ;;
+  repos/*/*/contents/CHANGELOG.md)
+    if [ -f "$d/changelog-fails" ]; then echo '{"message":"Not Found"}'; exit 1; fi
+    cat "$d/changelog-contents.json" ;;
+  repos/*/*/pulls/*/commits)
+    if [ -f "$d/commits-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
+    if [ -f "$d/commits-$page.json" ]; then cat "$d/commits-$page.json"; else echo '[]'; fi ;;
+  repos/*/*/pulls/*/files)
+    if [ -f "$d/files-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
+    if [ -f "$d/files-$page.json" ]; then cat "$d/files-$page.json"; else echo '[]'; fi ;;
+  repos/*/*/issues/*/timeline)
+    if [ -f "$d/timeline-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
+    if [ -f "$d/timeline-$page.json" ]; then cat "$d/timeline-$page.json"; else echo '[]'; fi ;;
+  repos/*/*/issues/*/comments)
+    if [ -f "$d/comments-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
+    if [ -f "$d/comments-$page.json" ]; then cat "$d/comments-$page.json"; else echo '[]'; fi ;;
+  repos/*/*/pulls/*/merge)
+    [ "$method" = PUT ] || { echo "fake gh: merge needs PUT, got $method" >&2; exit 96; }
+    if [ -f "$d/merge-refused" ]; then
+      echo '{"message":"Head branch was modified. Review and try the merge again.","status":"409"}'
+      exit 1
+    fi
+    printf '%s\n' "$method" "$endpoint" ${fields[@]+"${fields[@]}"} > "$d/put.args"
+    for f in ${fields[@]+"${fields[@]}"}; do
+      case "$f" in commit_message=@*) cp "${f#commit_message=@}" "$d/put.message" ;; esac
+    done
+    printf '{"sha":"%s","merged":true,"message":"Pull Request successfully merged"}\n' "$FAKE_MERGE_SHA" ;;
+  repos/*/*/pulls/*)
+    if [ -f "$d/pr-fails" ]; then echo '{"message":"Not Found"}'; exit 1; fi
+    cat "$d/pr.json" ;;
+  repos/*/*/commits/*/check-runs)
+    if [ -f "$d/checks-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
+    if [ -f "$d/checks-$page.json" ]; then cat "$d/checks-$page.json"; else echo '{"total_count":0,"check_runs":[]}'; fi ;;
+  repos/*/*/git/commits/*)
+    if [ -f "$d/gitcommit-message" ]; then
+      msg=$(cat "$d/gitcommit-message")
+    else
+      title=$(sed -n 's/^commit_title=//p' "$d/put.args")
+      msg="$title"$'\n\n'"$(cat "$d/put.message")"
+    fi
+    jq -n --arg m "$msg" --arg s "$FAKE_MERGE_SHA" '{sha:$s,message:$m}' ;;
+  repos/*/*/commits/*)
+    sha="${path##*/}"
+    if [ -f "$d/commit-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
+    if [ -f "$d/commit-$sha.json" ]; then cat "$d/commit-$sha.json"; else echo '{"files":[]}'; fi ;;
+  *) echo "fake gh: no answer for $endpoint" >&2; exit 97 ;;
+esac
+FAKE
+chmod +x "$tmp/fakebin/gh"
+
+# ---------- fixtures ----------
+
+has() {
+  case "$1" in
+    *"$2"*) return 0 ;;
+  esac
+  return 1
+}
+
+# commit_obj <sha> <message>: one entry of the commits list
+commit_obj() {
+  jq -cn --arg sha "$1" --arg msg "$2" --arg date "${HEAD_DATE}" '{sha:$sha,commit:{message:$msg,committer:{date:$date}}}'
+}
+
+good_commit_msg() {
+  printf 'feat(calc): a step\n\nA step of the work.\n\nClaude-Session: %s\nSession-ID: %s\nCo-Authored-By: %s\n' "$LINK" "$DEFAULT_SID" "$CO_DEFAULT"
+}
+
+# set_pr <dir> <state> <draft> <title> <body>
+set_pr() {
+  jq -n --arg state "$2" --argjson draft "$3" --arg title "$4" --arg body "$5" --arg head "$HEAD_SHA" --arg tm "$TEST_MERGE_SHA" \
+    '{number:7,state:$state,draft:$draft,merged:false,title:$title,body:$body,commits:2,merge_commit_sha:$tm,head:{sha:$head,ref:"ci/the-thing"}}' >"$1/pr.json"
+}
+
+# set_test_merge <dir> <parent sha>...: the commit that GitHub's test merge of the PR made (the
+# merge result); by default its parents are the tip of the base and the head of the PR
+set_test_merge() {
+  local d="$1" arr='[]'
+  shift
+  for p in "$@"; do arr=$(jq -c --arg p "$p" '. + [{sha:$p}]' <<<"$arr"); done
+  jq -n --arg s "$TEST_MERGE_SHA" --argjson p "$arr" '{sha:$s,parents:$p,files:[]}' >"$d/commit-$TEST_MERGE_SHA.json"
+}
+
+# set_changelog <dir> <PR number>...: the CHANGELOG.md of the merge result, one line for each number
+set_changelog() {
+  local d="$1" text='# Changelog' n
+  shift
+  for n in "$@"; do text="$text"$'\n'"- Backlog: the PR $n changed a thing (#$n)"; done
+  jq -n --arg c "$(printf '%s\n' "$text" | base64 | tr -d '\n')" '{encoding:"base64",content:$c}' >"$d/changelog-contents.json"
+}
+
+# set_closed <dir> <entry>...: the closed PRs of the repository (page 1), newest first as given;
+# an entry is a number for a PR merged at 09:00 on 2026-12-07 (before the head commit of the case),
+# "N@<time>" for one merged at that time, and a number and a minus ("3-") for one closed unmerged
+set_closed() {
+  local d="$1" arr='[]' e n t
+  shift
+  for e in "$@"; do
+    if [[ "$e" == *- ]]; then
+      arr=$(jq -c --argjson n "${e%-}" '. + [{number:$n,merged_at:null}]' <<<"$arr")
+    else
+      n="${e%%@*}"
+      t="2026-12-07T09:00:00Z"
+      [[ "$e" == *@* ]] && t="${e#*@}"
+      arr=$(jq -c --argjson n "$n" --arg t "$t" '. + [{number:$n,merged_at:$t}]' <<<"$arr")
+    fi
+  done
+  printf '%s\n' "$arr" >"$d/closed-1.json"
+}
+
+# set_timeline <dir> <page> then triples <event> <old title> <new title>: the timeline of the PR
+# (that page); an empty old title and new title make an event with no rename
+set_timeline() {
+  local d="$1" page="$2" arr='[]'
+  shift 2
+  while [ $# -gt 0 ]; do
+    arr=$(jq -c --arg e "$1" --arg f "$2" --arg t "$3" '. + [if $f == "" then {event:$e} else {event:$e,rename:{from:$f,to:$t}} end]' <<<"$arr")
+    shift 3
+  done
+  printf '%s\n' "$arr" >"$d/timeline-$page.json"
+}
+
+# set_commit_count <dir> <n>: the number of commits the PR object says it has
+set_commit_count() {
+  jq --argjson n "$2" '.commits = $n' "$1/pr.json" >"$1/pr.tmp" && mv "$1/pr.tmp" "$1/pr.json"
+}
+
+GOOD_BODY="Adds the thing.
+
+Session: $LINK, session ID $DEFAULT_SID."
+
+# set_checks <file> <total> then triples <name> <status> <conclusion ('' for none)>
+set_checks() {
+  local f="$1" total="$2" arr='[]'
+  shift 2
+  while [ $# -gt 0 ]; do
+    arr=$(jq -c --arg n "$1" --arg s "$2" --arg c "$3" '. + [{name:$n,status:$s,conclusion:(if $c == "" then null else $c end),completed_at:(if $s == "completed" then "2026-12-07T10:00:00Z" else null end)}]' <<<"$arr")
+    shift 3
+  done
+  jq -n --argjson t "$total" --argjson a "$arr" '{total_count:$t,check_runs:$a}' >"$f"
+}
+
+# new_case <name>: a directory holding a PR that the helper merges
+new_case() {
+  local d="$tmp/$1"
+  mkdir -p "$d"
+  set_pr "$d" open false "$GOOD_TITLE" "$GOOD_BODY"
+  printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+    "$(commit_obj c000002222222222222222222222222222222222 "$(good_commit_msg)")" >"$d/commits-1.json"
+  set_checks "$d/checks-1.json" 2 build completed success bootstrapper-test completed success
+  # PRs 1 to 6 are merged and listed in the changelog of the merge result; PR 7 is this one
+  set_test_merge "$d" "$BASE_SHA" "$HEAD_SHA"
+  set_changelog "$d" 1 2 3 4 5 6
+  set_closed "$d" 6 5 4 3 2 1
+  # the PR was opened with a [claim] title and renamed when it was ready
+  set_timeline "$d" 1 renamed "[claim] $GOOD_TITLE" "$GOOD_TITLE"
+  printf '%s\n' "$BODY_TEXT" >"$d/message.txt"
+  echo "$d"
+}
+
+SID="$DEFAULT_SID"
+
+# set_files <dir> <path>...: the files the PR changes (page 1)
+set_files() {
+  local d="$1" arr='[]'
+  shift
+  for f in "$@"; do arr=$(jq -c --arg f "$f" '. + [{filename:$f}]' <<<"$arr"); done
+  printf '%s\n' "$arr" >"$d/files-1.json"
+}
+
+# verdict_body <head> <first line> <with link> <with id> <with threat model>
+verdict_body() {
+  local b="$2"$'\n\n'"Head $1."
+  [ "$3" = yes ] && b="$b Session $LINK."
+  [ "$4" = yes ] && b="$b Session ID $DEFAULT_SID."
+  [ "$5" = yes ] && b="$b Threat model: none new."
+  printf '%s\n\nNot verified: the e2e runs.' "$b"
+}
+
+# set_comments <dir> then pairs <body> <created_at>: the issue comments of the PR (page 1)
+set_comments() {
+  local d="$1" arr='[]'
+  shift
+  while [ $# -gt 0 ]; do
+    arr=$(jq -c --arg b "$1" --arg t "$2" '. + [{body:$b,created_at:$t}]' <<<"$arr")
+    shift 2
+  done
+  printf '%s\n' "$arr" >"$d/comments-1.json"
+}
+
+GOOD_VERDICT="$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: APPROVE' yes yes yes)"
+AFTER_CI='2026-12-07T10:05:00Z'
+
+# run_helper <dir> <args after the PR number...>: runs the helper for PR 7; sets out, err, rc.
+# The case's own default arguments are --session-link, --message-file; pass others after them.
+run_helper() {
+  local d="$1"
+  shift
+  out=$(cd "$d" && env -u CLAUDE_CODE_SESSION_ID ${SID:+CLAUDE_CODE_SESSION_ID="$SID"} \
+    FAKE_DIR="$d" FAKE_MERGE_SHA="$MERGE_SHA" PATH="$tmp/fakebin:$PATH" \
+    bash "$HELPER" 7 --session-link "$LINK" --message-file "$d/message.txt" "$@" 2>"$d/stderr")
+  rc=$?
+  err=$(cat "$d/stderr")
+}
+
+ok() {
+  echo "ok   $1"
+  pass=$((pass + 1))
+}
+bad() {
+  echo "FAIL $1"
+  [ -z "${2:-}" ] || printf '%s\n' "$2" | sed 's/^/     | /' | head -12
+  failed=$((failed + 1))
+}
+
+error_lines() {
+  printf '%s\n' "$err" | grep -c '^error:' || true
+}
+
+# expect_refused <name> <dir> <phrase of the error output> [helper args]: exit 1, no PUT, phrase seen
+expect_refused() {
+  local name="$1" d="$2" phrase="$3"
+  shift 3
+  run_helper "$d" "$@"
+  if [ "$rc" = 1 ] && [ ! -e "$d/put.args" ] && has "$err" "error:" && has "$err" "$phrase"; then
+    ok "$name"
+  else
+    bad "$name (exit $rc, wanted 1; PUT recorded: $([ -e "$d/put.args" ] && echo yes || echo no); error output must contain: $phrase)" "$err"
+  fi
+}
+
+# expect_merged <name> <dir> [helper args]: exit 0, a PUT recorded
+expect_merged() {
+  local name="$1" d="$2"
+  shift 2
+  run_helper "$d" "$@"
+  if [ "$rc" = 0 ] && [ -e "$d/put.args" ] && [ "$out" = "$MERGE_SHA" ]; then
+    ok "$name"
+  else
+    bad "$name (exit $rc, wanted 0; stdout must be the merge commit SHA; PUT recorded: $([ -e "$d/put.args" ] && echo yes || echo no))" "$err"
+  fi
+}
+
+# ---------- a good PR merges ----------
+
+d=$(new_case good)
+expect_merged "a good PR merges and prints the merge commit SHA" "$d"
+
+args=$(cat "$d/put.args" 2>/dev/null)
+if [ "$(sed -n 1p "$d/put.args" 2>/dev/null)" = PUT ] && has "$args" "repos/factoincognito/ai-project-template-v2/pulls/7/merge"; then
+  ok "the merge is a PUT to pulls/7/merge of the default repository"
+else
+  bad "the merge is a PUT to pulls/7/merge of the default repository" "$args"
+fi
+if has "$args" $'\nmerge_method=squash\n'; then ok "the merge method is squash"; else bad "the merge method is squash" "$args"; fi
+if has "$args" $'\nsha='"$HEAD_SHA"$'\n'; then ok "the merge sends the head SHA it read"; else bad "the merge sends the head SHA it read" "$args"; fi
+if has "$args" $'\ncommit_title='"$GOOD_TITLE (#7)"$'\n'; then ok "the squash title is the PR title and ' (#7)'"; else bad "the squash title is the PR title and ' (#7)'" "$args"; fi
+if grep -q '^commit_message=@' "$d/put.args" 2>/dev/null; then
+  ok "the message is passed as -F commit_message=@FILE, not through a shell string"
+else
+  bad "the message is passed as -F commit_message=@FILE, not through a shell string" "$args"
+fi
+want="$BODY_TEXT"$'\n\n'"Session-ID: $DEFAULT_SID"$'\n'"Claude-Session: $LINK"$'\n'"Co-Authored-By: $CO_DEFAULT"
+got=$(cat "$d/put.message" 2>/dev/null)
+if [ "$got" = "$want" ]; then
+  ok "the message is the body, a blank line and the trailers Session-ID, Claude-Session, Co-Authored-By in that order (special characters kept)"
+else
+  bad "the message is the body, a blank line and the trailers Session-ID, Claude-Session, Co-Authored-By in that order" "got: $got"
+fi
+calls=$(cat "$d/calls.log")
+if has "$calls" "commits/$HEAD_SHA/check-runs"; then ok "the check runs are read for the head SHA"; else bad "the check runs are read for the head SHA" "$calls"; fi
+if has "$calls" "git/commits/$MERGE_SHA"; then ok "the merge commit is read back after the merge"; else bad "the merge commit is read back after the merge" "$calls"; fi
+if ! has "$calls" graphql && ! grep -q '^pr ' <<<"$calls"; then ok "only gh api is used, no GraphQL"; else bad "only gh api is used, no GraphQL" "$calls"; fi
+
+d=$(new_case options)
+expect_merged "--repo and --co-author are taken" "$d" --repo other/thing --co-author 'Some One <some@example.com>'
+if has "$(cat "$d/calls.log")" "repos/other/thing/pulls/7" && ! has "$(cat "$d/calls.log")" "factoincognito"; then
+  ok "--repo replaces the default repository in every call"
+else
+  bad "--repo replaces the default repository in every call" "$(cat "$d/calls.log")"
+fi
+if [ "$(tail -n 1 "$d/put.message")" = "Co-Authored-By: Some One <some@example.com>" ]; then
+  ok "--co-author replaces the default co-author"
+else
+  bad "--co-author replaces the default co-author" "$(cat "$d/put.message")"
+fi
+
+d=$(new_case special-title)
+set_pr "$d" open false 'fix(calc): handle $HOME, `ticks` and "quotes" \ in a title' "$GOOD_BODY"
+expect_merged "a title with shell characters merges" "$d"
+if has "$(cat "$d/put.args")" $'\ncommit_title=fix(calc): handle $HOME, `ticks` and "quotes" \\ in a title (#7)\n'; then
+  ok "a title with shell characters is passed unchanged"
+else
+  bad "a title with shell characters is passed unchanged" "$(cat "$d/put.args")"
+fi
+
+# ---------- each refusal alone: no PUT ----------
+
+d=$(new_case closed)
+set_pr "$d" closed false "$GOOD_TITLE" "$GOOD_BODY"
+expect_refused "a PR that is not open is refused" "$d" "is not open"
+
+d=$(new_case draft)
+set_pr "$d" open true "$GOOD_TITLE" "$GOOD_BODY"
+expect_refused "a draft PR is refused" "$d" "is a draft"
+
+d=$(new_case claim)
+set_pr "$d" open false "[claim] $GOOD_TITLE" "$GOOD_BODY"
+expect_refused "a title that starts with [claim] is refused" "$d" "starts with [claim]"
+
+d=$(new_case title-type)
+set_pr "$d" open false 'wip(calc): add the thing' "$GOOD_BODY"
+expect_refused "a title with a type that is not allowed is refused" "$d" "title does not read"
+
+d=$(new_case title-scope)
+set_pr "$d" open false 'feat: add the thing' "$GOOD_BODY"
+expect_refused "a title without a scope is refused" "$d" "title does not read"
+
+d=$(new_case title-case)
+set_pr "$d" open false 'feat(calc): Add the thing' "$GOOD_BODY"
+expect_refused "a title whose summary starts in capitals is refused" "$d" "title does not read"
+
+d=$(new_case title-colon)
+set_pr "$d" open false 'feat(calc):add the thing' "$GOOD_BODY"
+expect_refused "a title without a space after the colon is refused" "$d" "title does not read"
+
+d=$(new_case no-link)
+set_pr "$d" open false "$GOOD_TITLE" "Adds the thing. Session ID $DEFAULT_SID."
+expect_refused "a description without a session link is refused" "$d" "no session link"
+
+d=$(new_case link-no-id)
+set_pr "$d" open false "$GOOD_TITLE" "Adds the thing. https://claude.ai/code/session_ and session ID $DEFAULT_SID."
+expect_refused "a description with a link that has no ID is refused" "$d" "no session link"
+
+d=$(new_case no-uuid)
+set_pr "$d" open false "$GOOD_TITLE" "Adds the thing. $LINK and no session ID."
+expect_refused "a description without a session ID in UUID form is refused" "$d" "no session ID in UUID form"
+
+d=$(new_case null-body)
+jq '.body = null' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+expect_refused "a PR with no description at all is refused" "$d" "no session link"
+
+d=$(new_case commit-no-sid)
+printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(commit_obj d000002222222222222222222222222222222222 $'feat(calc): b\n\nClaude-Session: '"$LINK"$'\nCo-Authored-By: x <x@example.com>\n')" >"$d/commits-1.json"
+expect_refused "a commit without a Session-ID trailer is refused, naming its short SHA" "$d" "d000002"
+if has "$err" "Session-ID" && ! has "$err" "c000001"; then ok "only the commit that lacks the trailer is named"; else bad "only the commit that lacks the trailer is named" "$err"; fi
+
+d=$(new_case commit-bad-sid)
+printf '[%s]\n' "$(commit_obj d000002222222222222222222222222222222222 $'feat(calc): b\n\nClaude-Session: '"$LINK"$'\nSession-ID: not-a-uuid\n')" >"$d/commits-1.json"
+set_commit_count "$d" 1
+expect_refused "a commit whose Session-ID is not a UUID is refused" "$d" "Session-ID"
+
+d=$(new_case commit-no-link)
+printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(commit_obj e000003333333333333333333333333333333333 $'feat(calc): b\n\nSession-ID: '"$DEFAULT_SID"$'\n')" >"$d/commits-1.json"
+expect_refused "a commit without a Claude-Session trailer is refused, naming its short SHA" "$d" "e000003"
+if has "$err" "Claude-Session"; then ok "the refusal names the Claude-Session trailer"; else bad "the refusal names the Claude-Session trailer" "$err"; fi
+
+d=$(new_case commit-link-no-id)
+printf '[%s]\n' "$(commit_obj e000003333333333333333333333333333333333 $'feat(calc): b\n\nClaude-Session: https://claude.ai/code/session_\nSession-ID: '"$DEFAULT_SID"$'\n')" >"$d/commits-1.json"
+set_commit_count "$d" 1
+expect_refused "a commit whose Claude-Session link has no ID is refused" "$d" "Claude-Session"
+
+d=$(new_case no-commits)
+echo '[]' >"$d/commits-1.json"
+set_commit_count "$d" 0
+expect_refused "a PR with no commits is refused" "$d" "no commits"
+
+d=$(new_case no-checks)
+set_checks "$d/checks-1.json" 0
+expect_refused "a head with no check run is refused" "$d" "no check run"
+
+d=$(new_case check-failed)
+set_checks "$d/checks-1.json" 2 build completed success bootstrapper-test completed failure
+expect_refused "a failed check run is refused" "$d" "bootstrapper-test"
+
+d=$(new_case check-pending)
+set_checks "$d/checks-1.json" 2 build in_progress "" bootstrapper-test completed success
+expect_refused "a check run that is not completed is refused" "$d" "build"
+
+d=$(new_case check-queued)
+set_checks "$d/checks-1.json" 1 build queued ""
+expect_refused "a queued check run is refused" "$d" "build"
+
+d=$(new_case check-required-skipped)
+set_checks "$d/checks-1.json" 2 build completed success bootstrapper-test completed skipped
+expect_refused "a skipped required check run is refused" "$d" "bootstrapper-test"
+
+d=$(new_case check-optional-skipped)
+set_checks "$d/checks-1.json" 4 build completed success bootstrapper-test completed success publish completed skipped packs completed skipped
+expect_merged "a skipped run that is not required is accepted (the publish and pack jobs skip by design)" "$d"
+
+d=$(new_case check-optional-neutral)
+set_checks "$d/checks-1.json" 3 build completed success bootstrapper-test completed success publish completed neutral
+expect_refused "a neutral run is refused, whatever its name" "$d" "publish"
+
+d=$(new_case check-optional-failed)
+set_checks "$d/checks-1.json" 3 build completed success bootstrapper-test completed success pack-web completed failure
+expect_refused "a failed run that is not required is refused" "$d" "pack-web"
+
+d=$(new_case check-optional-cancelled)
+set_checks "$d/checks-1.json" 3 build completed success bootstrapper-test completed success pack-web completed cancelled
+expect_refused "a cancelled run that is not required is refused" "$d" "pack-web"
+
+d=$(new_case check-optional-pending)
+set_checks "$d/checks-1.json" 3 build completed success bootstrapper-test completed success pack-web in_progress ""
+expect_refused "a run that is not required and not finished is refused" "$d" "pack-web"
+
+d=$(new_case check-required-missing)
+set_checks "$d/checks-1.json" 1 build completed success
+expect_refused "a head with no run of bootstrapper-test is refused" "$d" "no run of the required check bootstrapper-test"
+
+d=$(new_case check-required-both-missing)
+set_checks "$d/checks-1.json" 1 pack-web completed success
+expect_refused "a head with runs but none of the required checks is refused, naming both" "$d" "no run of the required check build"
+if has "$err" "no run of the required check bootstrapper-test"; then ok "both missing required checks are named"; else bad "both missing required checks are named" "$err"; fi
+
+d=$(new_case env-unset)
+SID=""
+expect_refused "an unset CLAUDE_CODE_SESSION_ID is refused" "$d" "CLAUDE_CODE_SESSION_ID is not set"
+SID="$DEFAULT_SID"
+
+d=$(new_case env-bad)
+SID="not-a-uuid"
+expect_refused "a CLAUDE_CODE_SESSION_ID that is not a UUID is refused" "$d" "CLAUDE_CODE_SESSION_ID is not a UUID"
+SID="$DEFAULT_SID"
+
+d=$(new_case message-empty)
+: >"$d/message.txt"
+expect_refused "an empty message file is refused" "$d" "message file is empty"
+
+d=$(new_case message-blank)
+printf '\n  \n\n' >"$d/message.txt"
+expect_refused "a message file with only blank lines is refused" "$d" "message file is empty"
+
+d=$(new_case message-missing)
+rm -f "$d/message.txt"
+expect_refused "a message file that does not exist is refused" "$d" "cannot read the message file"
+
+d=$(new_case message-sid)
+printf 'Add it.\n\nSession-ID: %s\n' "$DEFAULT_SID" >"$d/message.txt"
+expect_refused "a message file with its own Session-ID line is refused" "$d" "message file has a Session-ID"
+
+d=$(new_case message-link)
+printf 'Add it.\n\nClaude-Session: %s\n' "$LINK" >"$d/message.txt"
+expect_refused "a message file with its own Claude-Session line is refused" "$d" "message file has a Claude-Session"
+
+d=$(new_case message-co)
+printf 'Add it.\n\nCo-Authored-By: x <x@example.com>\n' >"$d/message.txt"
+expect_refused "a message file with its own Co-Authored-By line is refused" "$d" "message file has a Co-Authored-By"
+
+d=$(new_case pr-unreadable)
+: >"$d/pr-fails"
+expect_refused "a PR that cannot be read is refused" "$d" "cannot read PR"
+
+d=$(new_case head-unreadable)
+jq '.head.sha = "xyz"' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+expect_refused "a PR whose head SHA cannot be read is refused" "$d" "cannot read the head commit"
+if ! has "$(cat "$d/calls.log")" "check-runs"; then ok "no check runs are asked for when the head SHA is unusable"; else bad "no check runs are asked for when the head SHA is unusable" "$(cat "$d/calls.log")"; fi
+
+d=$(new_case commits-unreadable)
+: >"$d/commits-fails"
+expect_refused "commits that cannot be read are refused" "$d" "cannot read the commits"
+
+d=$(new_case checks-unreadable)
+: >"$d/checks-fails"
+expect_refused "check runs that cannot be read are refused" "$d" "cannot read the check runs"
+
+# ---------- the changelog: every merged PR but this one is listed (Process P-4 § 5 (1)) ----------
+
+d=$(new_case changelog-reads)
+expect_merged "a PR whose merge result lists every other merged PR merges" "$d"
+calls=$(cat "$d/calls.log")
+if has "$calls" "contents/CHANGELOG.md?ref=$TEST_MERGE_SHA"; then
+  ok "CHANGELOG.md is read at the merge result of the PR, not at the head or the default branch"
+else
+  bad "CHANGELOG.md is read at the merge result of the PR, not at the head or the default branch" "$calls"
+fi
+if has "$calls" "pulls?state=closed&sort=updated&direction=desc&per_page=100"; then
+  ok "the merged PRs come from the 100 closed PRs updated last"
+else
+  bad "the merged PRs come from the 100 closed PRs updated last" "$calls"
+fi
+
+d=$(new_case changelog-own-line)
+set_changelog "$d" 1 2 3 4 5 6 7
+expect_merged "a PR that lists itself in the changelog merges (the line of a PR is not refused)" "$d"
+
+d=$(new_case changelog-forms)
+cat >"$d/cl.txt" <<'CLEOF'
+# Changelog
+
+## [Unreleased]
+
+### Changed
+- Backlog: a thing (#1)
+- Rules edition `2026-12-07-aaaaaaa` taken (PR #2)
+- Two things (PRs #3 and #4)
+- Another pair (#5, #6)
+CLEOF
+jq -n --arg c "$(base64 <"$d/cl.txt" | tr -d '\n')" '{encoding:"base64",content:$c}' >"$d/changelog-contents.json"
+expect_merged "a PR is listed by #N in any of the forms the changelog has: (#N), (PR #N), (PRs #N and #M), (#N, #M)" "$d"
+
+d=$(new_case changelog-one-missing)
+set_changelog "$d" 1 2 3 4 6
+expect_refused "a changelog that lacks one merged PR refuses the merge" "$d" "has no line that names the merged PRs #5"
+if has "$err" "Process P-4 § 5 (1)"; then ok "the refusal names the paragraph"; else bad "the refusal names the paragraph" "$err"; fi
+
+d=$(new_case changelog-several-missing)
+set_changelog "$d" 1 2 6
+expect_refused "a changelog that lacks several merged PRs names them all in one line" "$d" "has no line that names the merged PRs #3, #4, #5"
+n=$(error_lines)
+if [ "$n" = 1 ]; then ok "the missing PRs are one error line"; else bad "the missing PRs are one error line ($n error lines)" "$err"; fi
+
+d=$(new_case changelog-newer)
+set_closed "$d" 9 8 6 5 4 3 2 1
+expect_refused "a merged PR with a higher number than this one must be listed too" "$d" "has no line that names the merged PRs #8, #9"
+
+d=$(new_case changelog-unmerged)
+set_changelog "$d" 1 2 4 5 6
+set_closed "$d" 6 5 4 3- 2 1
+expect_merged "a PR that was closed without a merge needs no line" "$d"
+
+d=$(new_case changelog-prefix)
+set_changelog "$d" 1 2 3 4 6 15
+expect_refused "PR 15 listed does not stand for PR 5" "$d" "has no line that names the merged PRs #5"
+
+d=$(new_case changelog-prefix-tail)
+set_changelog "$d" 1 2 3 4 6 50
+expect_refused "PR 50 listed does not stand for PR 5 (the closing bracket of the link is part of the match)" "$d" "has no line that names the merged PRs #5"
+
+d=$(new_case changelog-dry-run)
+set_changelog "$d" 1 2 3 4 6
+expect_refused "a dry run is refused for a missing changelog line too" "$d" "has no line that names the merged PRs #5" --dry-run
+
+d=$(new_case changelog-closed-unreadable)
+: >"$d/closed-fails"
+expect_refused "closed PRs that cannot be read are refused" "$d" "cannot read the closed PRs"
+
+d=$(new_case changelog-closed-not-array)
+printf '{"message":"nope"}\n' >"$d/closed-1.json"
+expect_refused "a list of closed PRs that is not a list is refused" "$d" "cannot read the closed PRs"
+
+d=$(new_case changelog-closed-bad-element)
+printf '[{"number":5,"merged_at":"2026-12-07T09:00:00Z"},"x"]\n' >"$d/closed-1.json"
+expect_refused "a closed list with an element that is not a PR is refused, not read as empty (no fail open)" "$d" "cannot read the closed PRs"
+
+d=$(new_case changelog-closed-bad-merged-at)
+printf '[{"number":5,"merged_at":7}]\n' >"$d/closed-1.json"
+expect_refused "a closed PR whose merged_at is neither a string nor null is refused" "$d" "cannot read the closed PRs"
+
+d=$(new_case changelog-closed-bad-number)
+printf '[{"number":"5","merged_at":"2026-12-07T09:00:00Z"}]\n' >"$d/closed-1.json"
+expect_refused "a closed PR whose number is not a number is refused" "$d" "cannot read the closed PRs"
+
+d=$(new_case changelog-closed-no-merged-at)
+printf '[{"number":5}]\n' >"$d/closed-1.json"
+expect_refused "a closed PR with no merged_at key is refused, not read as unmerged" "$d" "cannot read the closed PRs"
+
+d=$(new_case changelog-closed-fraction-number)
+printf '[{"number":5.5,"merged_at":"2026-12-07T09:00:00Z"}]\n' >"$d/closed-1.json"
+expect_refused "a closed PR whose number is not a whole number is refused" "$d" "cannot read the closed PRs"
+
+d=$(new_case changelog-closed-negative-number)
+printf '[{"number":-5,"merged_at":"2026-12-07T09:00:00Z"}]\n' >"$d/closed-1.json"
+expect_refused "a closed PR whose number is not positive is refused" "$d" "cannot read the closed PRs"
+
+d=$(new_case changelog-closed-object)
+printf '{}\n' >"$d/closed-1.json"
+expect_refused "a closed list that is an empty object, not an array, is refused" "$d" "cannot read the closed PRs"
+
+d=$(new_case changelog-closed-empty)
+set_changelog "$d" 1 2 3 4 5 6
+printf '[]\n' >"$d/closed-1.json"
+expect_merged "an empty list of closed PRs has nothing to check" "$d"
+
+d=$(new_case changelog-unreadable)
+: >"$d/changelog-fails"
+expect_refused "a changelog that cannot be read is refused" "$d" "cannot read CHANGELOG.md"
+
+d=$(new_case changelog-too-big)
+printf '{"type":"file","size":2000000,"encoding":"none","content":""}\n' >"$d/changelog-contents.json"
+expect_refused "a changelog the contents API does not return (over 1 MB) is refused" "$d" "cannot read CHANGELOG.md"
+
+d=$(new_case changelog-no-merge-result)
+jq '.merge_commit_sha = null' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+expect_refused "a PR with no merge result (not yet tested by GitHub) is refused" "$d" "cannot read the merge result"
+
+d=$(new_case changelog-merge-result-stale)
+set_test_merge "$d" "$BASE_SHA" "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+expect_refused "a merge result that does not have the head as a parent is refused" "$d" "does not have the head ${HEAD_SHA:0:7} as a parent"
+
+d=$(new_case changelog-merge-result-unreadable)
+rm -f "$d/commit-$TEST_MERGE_SHA.json"
+expect_refused "a merge result that cannot be read is refused" "$d" "cannot read the merge result"
+
+d=$(new_case changelog-merged-after-head)
+set_closed "$d" 9@2026-12-07T12:00:01Z 8@2026-12-07T13:00:00Z 6 5 4 3 2 1
+expect_merged "a PR merged after the head commit was made needs no line yet (the next PR lists it)" "$d"
+
+d=$(new_case changelog-merged-at-head)
+set_closed "$d" "9@$HEAD_DATE" 6 5 4 3 2 1
+expect_merged "a PR merged in the same second as the head commit was made needs no line (strictly before)" "$d"
+
+d=$(new_case changelog-merged-before-head)
+set_closed "$d" 9@2026-12-07T11:59:59Z 8@2026-12-07T13:00:00Z 6 5 4 3 2 1
+expect_refused "a PR merged before the head commit was made needs its line" "$d" "has no line that names the merged PRs #9"
+if ! has "$err" "#8"; then ok "only the PR merged before the head commit is named"; else bad "only the PR merged before the head commit is named" "$err"; fi
+
+d=$(new_case changelog-head-date-earliest)
+# three commits with different dates: the middle one in the list is the latest (12:00:00Z, the date of the
+# head), the first one listed is the earliest (10:00) and the last one is 11:00; the date that counts is
+# the earliest committer date (the first commit of the PR), whatever the order
+printf '[%s,%s,%s]\n' \
+  "$(jq -cn '{sha:"c000001111111111111111111111111111111111",commit:{message:"x",committer:{date:"2026-12-07T10:00:00Z"}}}')" \
+  "$(jq -cn --arg s "$HEAD_SHA" --arg d "$HEAD_DATE" '{sha:$s,commit:{message:"x",committer:{date:$d}}}')" \
+  "$(jq -cn '{sha:"c000003333333333333333333333333333333333",commit:{message:"x",committer:{date:"2026-12-07T11:00:00Z"}}}')" >"$d/commits-1.json"
+set_closed "$d" 9@2026-12-07T10:30:00Z 8@2026-12-07T09:59:59Z 6 5 4 3 2 1
+expect_refused "the changelog is asked for the PRs merged before the earliest commit date of the PR, whatever the order of its commits" "$d" "has no line that names the merged PRs #8"
+if ! has "$err" "#9"; then ok "a PR merged after the first commit, before the head, is not named"; else bad "a PR merged after the first commit, before the head, is not named" "$err"; fi
+
+d=$(new_case changelog-merged-during-work)
+# the first commit is from 10:00, the head from 12:00; PR 9 merged at 11:00, while the PR was in work
+printf '[%s,%s]\n' \
+  "$(jq -cn --arg m "$(good_commit_msg)" '{sha:"c000001111111111111111111111111111111111",commit:{message:$m,committer:{date:"2026-12-07T10:00:00Z"}}}')" \
+  "$(jq -cn --arg m "$(good_commit_msg)" --arg s "$HEAD_SHA" --arg d "$HEAD_DATE" '{sha:$s,commit:{message:$m,committer:{date:$d}}}')" >"$d/commits-1.json"
+set_closed "$d" 9@2026-12-07T11:00:00Z 6 5 4 3 2 1
+expect_merged "a PR merged while this PR was in work needs no line here (PBI-1.357: no new head for each merge)" "$d"
+set_closed "$d" 9@2026-12-07T09:59:59Z 6 5 4 3 2 1
+rm -f "$d/put.args"
+expect_refused "a PR merged before the first commit of this PR needs its line" "$d" "has no line that names the merged PRs #9"
+
+d=$(new_case changelog-merged-at-first-commit)
+printf '[%s,%s]\n' \
+  "$(jq -cn --arg m "$(good_commit_msg)" '{sha:"c000001111111111111111111111111111111111",commit:{message:$m,committer:{date:"2026-12-07T10:00:00Z"}}}')" \
+  "$(jq -cn --arg m "$(good_commit_msg)" --arg s "$HEAD_SHA" --arg d "$HEAD_DATE" '{sha:$s,commit:{message:$m,committer:{date:$d}}}')" >"$d/commits-1.json"
+set_closed "$d" 9@2026-12-07T10:00:00Z 6 5 4 3 2 1
+expect_merged "a PR merged in the same second as the first commit was made needs no line (strictly before)" "$d"
+
+d=$(new_case changelog-head-date-unreadable)
+printf '[%s,%s]\n' "$(jq -cn '{sha:"c000001111111111111111111111111111111111",commit:{message:"x"}}')" "$(jq -cn --arg s "$HEAD_SHA" '{sha:$s,commit:{message:"x"}}')" >"$d/commits-1.json"
+expect_refused "a commit with no readable date is refused" "$d" "cannot read the date of the first commit"
+
+# ---------- several reasons at once ----------
+
+d=$(new_case several)
+set_pr "$d" open true 'Add the thing' "no link here"
+printf '[%s]\n' "$(commit_obj d000002222222222222222222222222222222222 'feat(calc): b')" >"$d/commits-1.json"
+set_commit_count "$d" 1
+set_checks "$d/checks-1.json" 1 build completed failure
+SID=""
+run_helper "$d"
+SID="$DEFAULT_SID"
+n=$(error_lines)
+if [ "$rc" = 1 ] && [ ! -e "$d/put.args" ] && [ "$n" -ge 8 ] &&
+  has "$err" "is a draft" && has "$err" "title does not read" && has "$err" "no session link" &&
+  has "$err" "no session ID in UUID form" && has "$err" "d000002" && has "$err" "build" &&
+  has "$err" "CLAUDE_CODE_SESSION_ID is not set"; then
+  ok "several reasons at once are all reported, one error line each, and nothing is merged"
+else
+  bad "several reasons at once are all reported, one error line each, and nothing is merged (exit $rc, $n error lines)" "$err"
+fi
+
+# ---------- pages ----------
+
+# page_commits <dir> <page> <count> <first index>: a page of good commits
+page_commits() {
+  local i list=""
+  for ((i = $4; i < $4 + $3; i++)); do
+    list+="$(commit_obj "$(printf '%040x' "$i")" "$(good_commit_msg)")"$'\n'
+  done
+  printf '%s' "$list" | jq -cs '.' >"$1/commits-$2.json"
+}
+
+d=$(new_case pages-good)
+page_commits "$d" 1 100 1
+page_commits "$d" 2 1 101
+set_commit_count "$d" 101
+jq -n '[range(0;100) | {name:(if . == 0 then "build" else "job" + tostring end),status:"completed",conclusion:"success"}] | {total_count:101,check_runs:.}' >"$d/checks-1.json"
+jq -n '{total_count:101,check_runs:[{name:"bootstrapper-test",status:"completed",conclusion:"success"}]}' >"$d/checks-2.json"
+expect_merged "more than one page of commits and of check runs merges (a required check on page 2 counts)" "$d"
+calls=$(cat "$d/calls.log")
+if has "$calls" "pulls/7/commits?per_page=100&page=2" && has "$calls" "check-runs?per_page=100&page=2"; then
+  ok "page 2 of the commits and of the check runs is read"
+else
+  bad "page 2 of the commits and of the check runs is read" "$calls"
+fi
+if ! has "$calls" "page=3"; then ok "reading stops at the first short page"; else bad "reading stops at the first short page" "$calls"; fi
+
+d=$(new_case pages-commit-2)
+page_commits "$d" 1 100 1
+printf '[%s]\n' "$(commit_obj f000004444444444444444444444444444444444 'feat(calc): late')" >"$d/commits-2.json"
+set_commit_count "$d" 101
+jq -n '{total_count:2,check_runs:[{name:"build",status:"completed",conclusion:"success"}]}' >"$d/checks-1.json"
+expect_refused "a commit on page 2 without trailers is found" "$d" "f000004"
+
+d=$(new_case pages-check-2)
+page_commits "$d" 1 2 1
+jq -n '[range(0;100) | {name:("job" + tostring),status:"completed",conclusion:"success"}] | {total_count:101,check_runs:.}' >"$d/checks-1.json"
+jq -n '{total_count:101,check_runs:[{name:"late-job",status:"completed",conclusion:"failure"}]}' >"$d/checks-2.json"
+expect_refused "a failed check run on page 2 is found" "$d" "late-job"
+
+d=$(new_case pages-cap)
+page_commits "$d" 1 100 1
+jq -n '[range(0;100) | {name:("job" + tostring),status:"completed",conclusion:"success"}] | {total_count:5000,check_runs:.}' >"$d/checks-1.json"
+for ((i = 2; i <= 50; i++)); do
+  cp "$d/commits-1.json" "$d/commits-$i.json"
+  cp "$d/checks-1.json" "$d/checks-$i.json"
+done
+run_helper "$d"
+if [ "$rc" = 1 ] && [ ! -e "$d/put.args" ] && has "$err" "50 pages of commits" && has "$err" "more than 5000 check runs" &&
+  ! has "$(cat "$d/calls.log")" "page=51"; then
+  ok "reading stops at 50 pages of commits and of check runs, and the PR is refused"
+else
+  bad "reading stops at 50 pages of commits and of check runs, and the PR is refused (exit $rc)" "$err"
+fi
+
+# GitHub lists at most 250 commits of a PR (3 pages of 100, then nothing). A PR with more must be
+# refused: the commits beyond the 250th are not seen, so they are not checked.
+d=$(new_case commits-over-250)
+page_commits "$d" 1 100 1
+page_commits "$d" 2 100 101
+page_commits "$d" 3 50 201
+set_commit_count "$d" 300
+expect_refused "a PR with 300 commits, of which the API lists 250, is refused" "$d" "says it has 300 commits, but 250 were read"
+
+d=$(new_case commits-250-exact)
+page_commits "$d" 1 100 1
+page_commits "$d" 2 100 101
+page_commits "$d" 3 50 201
+set_commit_count "$d" 250
+expect_merged "a PR with exactly 250 commits, all listed, merges" "$d"
+
+d=$(new_case commits-short-read)
+set_commit_count "$d" 3
+expect_refused "a PR whose commit count is larger than the commits read is refused" "$d" "says it has 3 commits, but 2 were read"
+
+d=$(new_case commits-no-count)
+jq 'del(.commits)' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+expect_refused "a PR object without a commit count is refused" "$d" "says it has an unknown number of commits, but 2 were read"
+
+# ---------- dry run ----------
+
+d=$(new_case dry-run)
+run_helper "$d" --dry-run
+if [ "$rc" = 0 ] && [ ! -e "$d/put.args" ] && has "$out" "$GOOD_TITLE (#7)" && has "$out" "Session-ID: $DEFAULT_SID" &&
+  has "$out" "Claude-Session: $LINK" && has "$out" "Co-Authored-By: $CO_DEFAULT"; then
+  ok "--dry-run records no PUT and prints the title and the message it would use"
+else
+  bad "--dry-run records no PUT and prints the title and the message it would use (exit $rc)" "$out $err"
+fi
+if ! has "$(cat "$d/calls.log")" "git/commits/"; then ok "--dry-run reads no merge commit"; else bad "--dry-run reads no merge commit" "$(cat "$d/calls.log")"; fi
+
+d=$(new_case dry-run-refused)
+set_pr "$d" open true "$GOOD_TITLE" "$GOOD_BODY"
+expect_refused "--dry-run still refuses a PR that would be refused" "$d" "is a draft" --dry-run
+
+# ---------- the branch, the claim and the approval ----------
+
+d=$(new_case branch-records)
+jq '.head.ref = "records/the-thing"' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+expect_refused "a branch with a type that P-2 § 1 (3) does not list is refused" "$d" "branch"
+
+d=$(new_case branch-no-slash)
+jq '.head.ref = "thething"' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+expect_refused "a branch without a type and a slash is refused" "$d" "branch"
+
+d=$(new_case branch-empty-description)
+jq '.head.ref = "docs/"' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+expect_refused "a branch with no short description is refused" "$d" "branch"
+
+for t in feat fix docs style refactor perf test build ci chore revert; do
+  d=$(new_case "branch-type-$t")
+  jq --arg r "$t/the-thing" '.head.ref = $r' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+  expect_merged "the branch type $t is accepted" "$d"
+done
+
+d=$(new_case branch-tool)
+jq '.head.ref = "claude/the-thing-AbC123"' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+expect_merged "a branch name that a tool assigns (claude/...) is accepted" "$d"
+
+d=$(new_case claim-files)
+jq -n '{files:[{filename:"src/a.ts"}]}' >"$d/commit-c000001111111111111111111111111111111111.json"
+expect_refused "a PR whose first commit holds files (not claimed first) is refused" "$d" "first commit"
+
+d=$(new_case claim-later-commit-files)
+jq -n '{files:[{filename:"src/a.ts"}]}' >"$d/commit-c000002222222222222222222222222222222222.json"
+expect_merged "files in a later commit do not matter for the claim" "$d"
+
+d=$(new_case claim-read-fails)
+: >"$d/commit-fails"
+expect_refused "a first commit that cannot be read refuses the merge" "$d" "first commit"
+
+d=$(new_case claim-sha-malformed)
+python3 -I - "$d" <<'PYEOF2'
+import json, sys
+d = sys.argv[1]
+c = json.load(open(d + "/commits-1.json"))
+c[0]["sha"] = "not-a-sha"
+json.dump(c, open(d + "/commits-1.json", "w"))
+PYEOF2
+expect_refused "a first commit whose sha is not 40 hex characters refuses the merge" "$d" "cannot read the first commit"
+
+# ---------- the title carried [claim] (Process P-2 § 4 (3)) ----------
+
+d=$(new_case claim-title-renamed)
+expect_merged "a PR whose title was renamed from a [claim] title merges" "$d"
+
+d=$(new_case claim-title-no-events)
+set_timeline "$d" 1 commented "" ""
+expect_refused "a PR whose timeline has no rename is refused: its title never started with [claim]" "$d" "never started with [claim]"
+
+d=$(new_case claim-title-empty-timeline)
+printf '[]\n' >"$d/timeline-1.json"
+expect_refused "a PR with an empty timeline is refused" "$d" "never started with [claim]"
+
+d=$(new_case claim-title-other-rename)
+set_timeline "$d" 1 renamed "docs(x): first wording" "$GOOD_TITLE"
+expect_refused "a rename from a title that does not start with [claim] does not count" "$d" "never started with [claim]"
+
+d=$(new_case claim-title-marker-inside)
+set_timeline "$d" 1 renamed "feat(calc): [claim] the thing" "$GOOD_TITLE"
+expect_refused "a [claim] that is not at the start of the old title does not count" "$d" "never started with [claim]"
+
+d=$(new_case claim-title-not-a-rename-event)
+python3 -I - "$d" <<'PYEOF7'
+import json, sys
+d = sys.argv[1]
+json.dump([{"event": "commented", "rename": {"from": "[claim] feat(calc): add the thing", "to": "feat(calc): add the thing"}}], open(d + "/timeline-1.json", "w"))
+PYEOF7
+expect_refused "an event that is not a rename does not count, whatever it carries" "$d" "never started with [claim]"
+
+d=$(new_case claim-title-bracket-not-closed)
+set_timeline "$d" 1 renamed "[claimed] feat(calc): add the thing" "$GOOD_TITLE"
+expect_refused "an old title that starts with [claimed] does not count (the closing bracket is part of the marker)" "$d" "never started with [claim]"
+
+d=$(new_case claim-title-second-page)
+python3 -I - "$d" <<'PYEOF3'
+import json, sys
+d = sys.argv[1]
+json.dump([{"event": "commented"} for _ in range(100)], open(d + "/timeline-1.json", "w"))
+json.dump([{"event": "renamed", "rename": {"from": "[claim] feat(calc): add the thing", "to": "feat(calc): add the thing"}}], open(d + "/timeline-2.json", "w"))
+PYEOF3
+expect_merged "the rename from [claim] on the second page of the timeline counts" "$d"
+
+d=$(new_case claim-title-first-page-then-clean-page)
+python3 -I - "$d" <<'PYEOF6'
+import json, sys
+d = sys.argv[1]
+json.dump([{"event": "renamed", "rename": {"from": "[claim] feat(calc): add the thing", "to": "feat(calc): add the thing"}}] + [{"event": "commented"} for _ in range(99)], open(d + "/timeline-1.json", "w"))
+json.dump([{"event": "commented"}], open(d + "/timeline-2.json", "w"))
+PYEOF6
+expect_merged "a rename from [claim] on a full first page still counts after a clean second page" "$d"
+
+d=$(new_case claim-title-read-fails)
+: >"$d/timeline-fails"
+expect_refused "a timeline that cannot be read refuses the merge" "$d" "cannot read the timeline"
+
+d=$(new_case claim-title-not-an-array)
+printf '{"message":"odd"}\n' >"$d/timeline-1.json"
+expect_refused "a timeline that is not a list refuses the merge" "$d" "cannot read the timeline"
+
+d=$(new_case claim-title-entry-not-an-object)
+printf '[1]\n' >"$d/timeline-1.json"
+expect_refused "a timeline page with an entry that is not an object refuses the merge" "$d" "cannot read the rename events"
+
+d=$(new_case claim-title-rename-not-an-object)
+printf '[{"event":"renamed","rename":"x"}]\n' >"$d/timeline-1.json"
+expect_refused "a rename event whose rename is not an object refuses the merge" "$d" "cannot read the rename events"
+
+d=$(new_case claim-title-from-not-a-string)
+printf '[{"event":"renamed","rename":{"from":5,"to":"x"}}]\n' >"$d/timeline-1.json"
+expect_refused "a rename event whose old title is not a string refuses the merge" "$d" "cannot read the rename events"
+
+d=$(new_case claim-title-bad-second-page)
+python3 -I - "$d" <<'PYEOF5'
+import json, sys
+d = sys.argv[1]
+json.dump([{"event": "renamed", "rename": {"from": "[claim] feat(calc): add the thing", "to": "feat(calc): add the thing"}}] + [{"event": "commented"} for _ in range(99)], open(d + "/timeline-1.json", "w"))
+json.dump([1], open(d + "/timeline-2.json", "w"))
+PYEOF5
+expect_refused "a good rename on page 1 does not hide a malformed page 2" "$d" "cannot read the rename events"
+
+d=$(new_case claim-title-too-long)
+python3 -I - "$d" <<'PYEOF4'
+import json, sys
+d = sys.argv[1]
+for n in range(1, 31):
+    json.dump([{"event": "commented"} for _ in range(100)], open("%s/timeline-%d.json" % (d, n), "w"))
+PYEOF4
+expect_refused "a timeline of more than 30 full pages refuses the merge" "$d" "30 pages"
+
+d=$(new_case gate-notices-need-verdict)
+set_files "$d" THIRD-PARTY-NOTICES.md
+expect_refused "THIRD-PARTY-NOTICES.md is not a records file and needs a verdict" "$d" "Crog review"
+
+d=$(new_case gate-code-no-verdict)
+set_files "$d" src/main.ts
+expect_refused "a PR that changes code and has no verdict is refused" "$d" "Crog review"
+
+d=$(new_case gate-code-good)
+set_files "$d" src/main.ts
+set_comments "$d" "$GOOD_VERDICT" "$AFTER_CI"
+expect_merged "a PR that changes code merges with a good verdict" "$d"
+
+d=$(new_case gate-spec)
+set_files "$d" docs/SPEC.md
+expect_refused "a PR that changes docs/SPEC.md and has no verdict is refused" "$d" "Crog review"
+
+d=$(new_case gate-design)
+set_files "$d" docs/design/live-data-providers.md
+expect_refused "a PR that changes a design document and has no verdict is refused" "$d" "Crog review"
+
+d=$(new_case gate-workflow)
+set_files "$d" .github/workflows/ci.yml
+expect_refused "a PR that changes a workflow and has no verdict is refused" "$d" "Crog review"
+
+d=$(new_case gate-records-only)
+set_files "$d" docs/BACKLOG.md STATUS.md CHANGELOG.md memory/decisions.md docs/NEXT_SESSION.md
+expect_merged "a PR that changes only records files needs no verdict" "$d"
+
+d=$(new_case gate-backlog-done)
+set_files "$d" docs/BACKLOG-DONE.md
+expect_merged "docs/BACKLOG-DONE.md is a records file and needs no verdict" "$d"
+
+# edition_case <name>: a Rules edition PR (RULES.md L § 8), which has no claim, no changelog line of
+# earlier PRs and no review: its first commit holds files, its title never started with [claim], its
+# changelog lacks PR 3, and it changes only files under bootstrap/stubs/rules/
+edition_case() {
+  local ed
+  ed=$(new_case "$1")
+  jq '.title = "chore(rules): take Rules edition 2026-12-18-abcdef0" | .head.ref = "chore/rules-edition-2026-12-18-abcdef0"' "$ed/pr.json" >"$ed/pr.tmp" && mv "$ed/pr.tmp" "$ed/pr.json"
+  set_files "$ed" bootstrap/stubs/rules/RULES.md bootstrap/stubs/rules/EDITION
+  jq -n '{files:[{filename:"bootstrap/stubs/rules/EDITION"}]}' >"$ed/commit-c000001111111111111111111111111111111111.json"
+  printf '[]\n' >"$ed/timeline-1.json"
+  set_changelog "$ed" 1 2 4 5 6
+  echo "$ed"
+}
+
+d=$(edition_case edition-good)
+expect_merged "a Rules edition PR merges with no claim, no changelog line of earlier PRs and no review" "$d"
+if ! has "$(cat "$d/calls.log")" "contents/CHANGELOG.md"; then ok "an edition PR does not read the changelog"; else bad "an edition PR does not read the changelog" "$(cat "$d/calls.log")"; fi
+
+d=$(edition_case edition-no-sid)
+printf '[%s]\n' "$(commit_obj c000001111111111111111111111111111111111 'chore(rules): take it')" >"$d/commits-1.json"
+set_commit_count "$d" 1
+expect_refused "an edition PR still needs the trailers on its commits" "$d" "c000001"
+
+d=$(edition_case edition-no-link)
+set_pr "$d" open false "chore(rules): take Rules edition 2026-12-18-abcdef0" "no link here"
+jq '.head.ref = "chore/rules-edition-2026-12-18-abcdef0"' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+expect_refused "an edition PR still needs the session link in its description" "$d" "no session link"
+
+d=$(edition_case edition-red)
+set_checks "$d/checks-1.json" 2 build completed success bootstrapper-test completed failure
+expect_refused "an edition PR still needs green required checks" "$d" "bootstrapper-test"
+
+d=$(edition_case edition-extra-file)
+set_files "$d" bootstrap/stubs/rules/RULES.md docs/BACKLOG.md
+expect_refused "a PR on the edition branch that also changes another file is not an edition PR (claim asked)" "$d" "first commit"
+
+d=$(edition_case edition-extra-code)
+set_files "$d" bootstrap/stubs/rules/RULES.md tools/check-status.sh
+expect_refused "a PR on the edition branch that also changes code is not an edition PR (verdict asked)" "$d" "Crog review"
+
+d=$(edition_case edition-lookalike-folder)
+set_files "$d" bootstrap/stubs/rules-extra/RULES.md
+expect_refused "a folder that only starts like the edition folder is not it" "$d" "first commit"
+
+d=$(edition_case edition-rename-out)
+echo '[{"filename":"bootstrap/stubs/rules/a.md","previous_filename":"docs/a.md","status":"renamed"}]' >"$d/files-1.json"
+expect_refused "a rename into the edition folder from another folder is not an edition PR" "$d" "first commit"
+
+d=$(edition_case edition-wrong-branch)
+jq '.head.ref = "chore/other-thing"' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+expect_refused "the edition files on another branch are not an edition PR" "$d" "first commit"
+
+d=$(edition_case edition-wrong-title)
+jq '.title = "chore(rules): change the rules"' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+expect_refused "the edition files under another title are not an edition PR" "$d" "first commit"
+
+d=$(edition_case edition-no-files)
+printf '[]\n' >"$d/files-1.json"
+expect_refused "a PR that changes no file is not an edition PR, whatever its branch and title" "$d" "first commit"
+
+d=$(edition_case edition-files-unreadable)
+: >"$d/files-fails"
+expect_refused "an edition PR whose files cannot be read is refused" "$d" "files of PR"
+if has "$err" "first commit"; then ok "and it is not taken for an edition PR"; else bad "and it is not taken for an edition PR" "$err"; fi
+
+d=$(new_case gate-mixed)
+set_files "$d" docs/BACKLOG.md src/main.ts
+expect_refused "a PR that changes a records file and a code file needs a verdict" "$d" "Crog review"
+
+d=$(new_case gate-look-alike)
+set_files "$d" docs/BACKLOG.md.bak memory-notes/x.md
+expect_refused "a path that only starts like a records file is not one" "$d" "Crog review"
+
+d=$(new_case gate-no-files)
+expect_merged "a PR with no changed files needs no verdict" "$d"
+
+d=$(new_case gate-files-page-2)
+python3 -I - "$d" <<'PYEOF'
+import json, sys
+d = sys.argv[1]
+json.dump([{"filename": "docs/BACKLOG.md"} for _ in range(100)], open(d + "/files-1.json", "w"))
+json.dump([{"filename": "src/late.ts"}], open(d + "/files-2.json", "w"))
+PYEOF
+expect_refused "a gated file on page 2 of the files is found" "$d" "Crog review"
+
+d=$(new_case gate-files-read-fails)
+: >"$d/files-fails"
+expect_refused "files that cannot be read refuse the merge" "$d" "files of PR"
+
+d=$(new_case gate-rename-out-of-code)
+echo '[{"filename":"memory/foo.ts","previous_filename":"src/foo.ts","status":"renamed"}]' >"$d/files-1.json"
+expect_refused "a rename out of src/ into memory/ is a change of src/ and needs a verdict" "$d" "Crog review"
+
+d=$(new_case gate-rename-into-code)
+echo '[{"filename":"src/foo.ts","previous_filename":"memory/foo.ts","status":"renamed"}]' >"$d/files-1.json"
+expect_refused "a rename into src/ needs a verdict" "$d" "Crog review"
+
+d=$(new_case gate-rename-records)
+echo '[{"filename":"docs/BACKLOG.md","previous_filename":"memory/old.md","status":"renamed"}]' >"$d/files-1.json"
+expect_merged "a rename between two records files needs no verdict" "$d"
+
+d=$(new_case gate-filename-not-string)
+echo '[{"filename":5}]' >"$d/files-1.json"
+expect_refused "a file name that is not a string is judged as a file that needs a verdict" "$d" "Crog review"
+
+d=$(new_case gate-file-not-object)
+echo '[5]' >"$d/files-1.json"
+expect_refused "a files list that jq cannot judge refuses the merge instead of passing it" "$d" "cannot tell which files"
+
+d=$(new_case gate-files-cap)
+python3 -I - "$d" <<'PYEOF2'
+import json, sys
+d = sys.argv[1]
+for i in range(1, 32):
+    json.dump([{"filename": "docs/BACKLOG.md"} for _ in range(100)], open(d + "/files-%d.json" % i, "w"))
+PYEOF2
+run_helper "$d"
+if [ "$rc" = 1 ] && [ ! -e "$d/put.args" ] && has "$err" "30 pages" && ! has "$(cat "$d/calls.log")" "files?per_page=100&page=31"; then
+  ok "reading the files stops at 30 pages and the PR is refused"
+else
+  bad "reading the files stops at 30 pages and the PR is refused (exit $rc)" "$err"
+fi
+
+d=$(new_case gate-comments-page-2)
+set_files "$d" src/main.ts
+python3 -I - "$d" "$GOOD_VERDICT" "$AFTER_CI" <<'PYEOF2'
+import json, sys
+d, good, t = sys.argv[1:4]
+json.dump([{"body": "chat %d" % i, "created_at": "2026-12-07T09:00:00Z"} for i in range(100)], open(d + "/comments-1.json", "w"))
+json.dump([{"body": good, "created_at": t}], open(d + "/comments-2.json", "w"))
+PYEOF2
+expect_merged "a verdict on page 2 of the comments is found" "$d"
+
+d=$(new_case gate-comments-cap)
+set_files "$d" src/main.ts
+python3 -I - "$d" <<'PYEOF2'
+import json, sys
+d = sys.argv[1]
+for i in range(1, 52):
+    json.dump([{"body": "chat", "created_at": "2026-12-07T09:00:00Z"} for _ in range(100)], open(d + "/comments-%d.json" % i, "w"))
+PYEOF2
+run_helper "$d"
+if [ "$rc" = 1 ] && [ ! -e "$d/put.args" ] && has "$err" "50 pages" && ! has "$(cat "$d/calls.log")" "comments?per_page=100&page=51"; then
+  ok "reading the comments stops at 50 pages and the PR is refused"
+else
+  bad "reading the comments stops at 50 pages and the PR is refused (exit $rc)" "$err"
+fi
+
+d=$(new_case gate-verdict-list-order)
+set_files "$d" src/main.ts
+set_comments "$d" "$GOOD_VERDICT" "$AFTER_CI" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: CHANGES NEEDED' yes yes yes)" '2026-12-07T10:01:00Z'
+expect_merged "the latest verdict is the one with the latest time, not the last in the list" "$d"
+
+d=$(new_case gate-only-description-run)
+set_files "$d" src/main.ts
+set_checks "$d/checks-1.json" 1 description completed success
+set_comments "$d" "$GOOD_VERDICT" "$AFTER_CI"
+expect_refused "a verdict cannot be shown to follow CI when no check run other than description exists" "$d" "not after the last check run"
+
+d=$(new_case gate-comments-read-fails)
+set_files "$d" src/main.ts
+: >"$d/comments-fails"
+expect_refused "comments that cannot be read refuse a gated merge" "$d" "comments of PR"
+
+d=$(new_case gate-wrong-head)
+set_files "$d" src/main.ts
+set_comments "$d" "$(verdict_body 1234567 'Crog review: APPROVE' yes yes yes)" "$AFTER_CI"
+expect_refused "a verdict that names another head is refused" "$d" "head"
+
+d=$(new_case gate-no-link)
+set_files "$d" src/main.ts
+set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: APPROVE' no yes yes)" "$AFTER_CI"
+expect_refused "a verdict without the session link is refused" "$d" "session link"
+
+d=$(new_case gate-no-id)
+set_files "$d" src/main.ts
+set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: APPROVE' yes no yes)" "$AFTER_CI"
+expect_refused "a verdict without the session ID is refused" "$d" "session ID"
+
+d=$(new_case gate-no-threat)
+set_files "$d" src/main.ts
+set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: APPROVE' yes yes no)" "$AFTER_CI"
+expect_refused "a verdict without a statement of the threat model is refused" "$d" "threat model"
+
+d=$(new_case gate-changes-needed)
+set_files "$d" src/main.ts
+set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: CHANGES NEEDED' yes yes yes)" "$AFTER_CI"
+expect_refused "a latest verdict of CHANGES NEEDED is refused" "$d" "APPROVE"
+
+d=$(new_case gate-approve-then-changes)
+set_files "$d" src/main.ts
+set_comments "$d" "$GOOD_VERDICT" "$AFTER_CI" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: CHANGES NEEDED' yes yes yes)" '2026-12-07T10:10:00Z'
+expect_refused "a CHANGES NEEDED after an APPROVE blocks the merge" "$d" "APPROVE"
+
+d=$(new_case gate-changes-then-approve)
+set_files "$d" src/main.ts
+set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: CHANGES NEEDED' yes yes yes)" '2026-12-07T10:01:00Z' "$GOOD_VERDICT" "$AFTER_CI"
+expect_merged "an APPROVE after a CHANGES NEEDED merges" "$d"
+
+d=$(new_case gate-before-ci)
+set_files "$d" src/main.ts
+set_comments "$d" "$GOOD_VERDICT" '2026-12-07T09:59:59Z'
+expect_refused "a verdict posted before the last check run finished is refused" "$d" "after"
+
+d=$(new_case gate-description-run-later)
+set_files "$d" src/main.ts
+set_checks "$d/checks-1.json" 3 build completed success bootstrapper-test completed success description completed success
+jq '.check_runs[2].completed_at = "2026-12-07T10:30:00Z"' "$d/checks-1.json" >"$d/checks.tmp" && mv "$d/checks.tmp" "$d/checks-1.json"
+set_comments "$d" "$GOOD_VERDICT" "$AFTER_CI"
+expect_merged "a later run of the description check does not outdate the verdict" "$d"
+
+d=$(new_case gate-other-comments)
+set_files "$d" src/main.ts
+set_comments "$d" 'A note from the author.' '2026-12-07T09:00:00Z' "$GOOD_VERDICT" "$AFTER_CI" 'Thanks, merging.' '2026-12-07T10:20:00Z'
+expect_merged "comments that are not verdicts do not matter" "$d"
+
+d=$(new_case gate-full-head)
+set_files "$d" src/main.ts
+set_comments "$d" "$(verdict_body "$HEAD_SHA" 'Crog review: APPROVE' yes yes yes)" "$AFTER_CI"
+expect_merged "a verdict that names the full head merges" "$d"
+
+d=$(new_case gate-all-reasons)
+set_files "$d" src/main.ts
+jq '.head.ref = "records/x"' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+jq -n '{files:[{filename:"src/a.ts"}]}' >"$d/commit-c000001111111111111111111111111111111111.json"
+run_helper "$d"
+if [ "$rc" = 1 ] && [ ! -e "$d/put.args" ] && [ "$(error_lines)" -ge 3 ] && has "$err" "branch" && has "$err" "first commit" && has "$err" "Crog review"; then
+  ok "all three new reasons are listed together"
+else
+  bad "all three new reasons are listed together (exit $rc)" "$err"
+fi
+
+# ---------- after the PUT ----------
+
+d=$(new_case verify-none)
+printf 'feat(calc): add the thing (#7)\n\nBody without trailers.\n' >"$d/gitcommit-message"
+run_helper "$d"
+if [ "$rc" = 1 ] && [ -e "$d/put.args" ] && has "$err" "error:" && has "$err" "$MERGE_SHA" && has "$err" "already merged"; then
+  ok "a merge commit without the trailers exits 1 and says that the merge is done"
+else
+  bad "a merge commit without the trailers exits 1 and says that the merge is done (exit $rc)" "$err"
+fi
+
+d=$(new_case verify-no-sid)
+printf 'feat(calc): add the thing (#7)\n\nBody.\n\nClaude-Session: %s\nCo-Authored-By: x <x@example.com>\n' "$LINK" >"$d/gitcommit-message"
+run_helper "$d"
+if [ "$rc" = 1 ] && has "$err" "Session-ID"; then ok "a merge commit without the Session-ID trailer exits 1"; else bad "a merge commit without the Session-ID trailer exits 1 (exit $rc)" "$err"; fi
+
+d=$(new_case verify-no-link)
+printf 'feat(calc): add the thing (#7)\n\nBody.\n\nSession-ID: %s\nCo-Authored-By: x <x@example.com>\n' "$DEFAULT_SID" >"$d/gitcommit-message"
+run_helper "$d"
+if [ "$rc" = 1 ] && has "$err" "Claude-Session"; then ok "a merge commit without the Claude-Session trailer exits 1"; else bad "a merge commit without the Claude-Session trailer exits 1 (exit $rc)" "$err"; fi
+
+d=$(new_case merge-refused)
+: >"$d/merge-refused"
+run_helper "$d"
+if [ "$rc" = 1 ] && has "$err" "error:" && has "$err" "nothing was merged" && ! has "$(cat "$d/calls.log")" "git/commits/"; then
+  ok "a merge that GitHub refuses exits 1 and the merge commit is not read"
+else
+  bad "a merge that GitHub refuses exits 1 and the merge commit is not read (exit $rc)" "$err"
+fi
+
+# ---------- arguments ----------
+
+d=$(new_case usage)
+out=$(cd "$d" && env FAKE_DIR="$d" PATH="$tmp/fakebin:$PATH" CLAUDE_CODE_SESSION_ID="$DEFAULT_SID" bash "$HELPER" --session-link "$LINK" --message-file "$d/message.txt" 2>"$d/stderr")
+rc=$?
+if [ "$rc" = 2 ] && has "$(cat "$d/stderr")" "error:" && [ ! -e "$d/calls.log" ]; then ok "no PR number is a usage error (exit 2) before any call"; else bad "no PR number is a usage error (exit 2) before any call (exit $rc)" "$(cat "$d/stderr")"; fi
+
+d=$(new_case usage-flag)
+run_helper "$d" --force
+if [ "$rc" = 2 ] && has "$err" "error:" && [ ! -e "$d/put.args" ]; then ok "an unknown flag is a usage error (exit 2)"; else bad "an unknown flag is a usage error (exit 2) (exit $rc)" "$err"; fi
+
+d=$(new_case usage-no-link)
+out=$(cd "$d" && env FAKE_DIR="$d" PATH="$tmp/fakebin:$PATH" CLAUDE_CODE_SESSION_ID="$DEFAULT_SID" bash "$HELPER" 7 --message-file "$d/message.txt" 2>"$d/stderr")
+rc=$?
+if [ "$rc" = 2 ] && has "$(cat "$d/stderr")" "--session-link"; then ok "a missing --session-link is a usage error (exit 2)"; else bad "a missing --session-link is a usage error (exit 2) (exit $rc)" "$(cat "$d/stderr")"; fi
+
+d=$(new_case usage-no-message)
+out=$(cd "$d" && env FAKE_DIR="$d" PATH="$tmp/fakebin:$PATH" CLAUDE_CODE_SESSION_ID="$DEFAULT_SID" bash "$HELPER" 7 --session-link "$LINK" 2>"$d/stderr")
+rc=$?
+if [ "$rc" = 2 ] && has "$(cat "$d/stderr")" "--message-file"; then ok "a missing --message-file is a usage error (exit 2)"; else bad "a missing --message-file is a usage error (exit 2) (exit $rc)" "$(cat "$d/stderr")"; fi
+
+d=$(new_case usage-bad-pr)
+out=$(cd "$d" && env FAKE_DIR="$d" PATH="$tmp/fakebin:$PATH" CLAUDE_CODE_SESSION_ID="$DEFAULT_SID" bash "$HELPER" seven --session-link "$LINK" --message-file "$d/message.txt" 2>"$d/stderr")
+rc=$?
+if [ "$rc" = 2 ] && has "$(cat "$d/stderr")" "error:"; then ok "a PR number that is not a number is a usage error (exit 2)"; else bad "a PR number that is not a number is a usage error (exit 2) (exit $rc)" "$(cat "$d/stderr")"; fi
+
+d=$(new_case usage-bad-link)
+run_helper "$d" --session-link 'https://example.com/x'
+if [ "$rc" = 2 ] && has "$err" "--session-link" && [ ! -e "$d/put.args" ]; then ok "a --session-link that is not a session link is a usage error (exit 2)"; else bad "a --session-link that is not a session link is a usage error (exit 2) (exit $rc)" "$err"; fi
+
+d=$(new_case usage-bad-repo)
+run_helper "$d" --repo 'not a repo'
+if [ "$rc" = 2 ] && has "$err" "--repo"; then ok "a --repo that is not OWNER/REPO is a usage error (exit 2)"; else bad "a --repo that is not OWNER/REPO is a usage error (exit 2) (exit $rc)" "$err"; fi
+
+d=$(new_case usage-bad-co)
+run_helper "$d" --co-author 'someone'
+if [ "$rc" = 2 ] && has "$err" "--co-author"; then ok "a --co-author that is not NAME <EMAIL> is a usage error (exit 2)"; else bad "a --co-author that is not NAME <EMAIL> is a usage error (exit 2) (exit $rc)" "$err"; fi
+
+# ---------- --expect-head: the head that was reviewed ----------
+
+d=$(new_case expect-head-full)
+expect_merged "--expect-head with the full SHA of the head merges" "$d" --expect-head "$HEAD_SHA"
+
+d=$(new_case expect-head-short)
+expect_merged "--expect-head with the first 7 characters of the head merges" "$d" --expect-head "${HEAD_SHA:0:7}"
+
+d=$(new_case expect-head-upper)
+jq '.head.sha = "abcdef0123456789abcdef0123456789abcdef01"' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+jq -n '{files:[]}' >"$d/commit-abcdef0123456789abcdef0123456789abcdef01.json"
+set_test_merge "$d" "$BASE_SHA" abcdef0123456789abcdef0123456789abcdef01
+set_checks "$d/checks-1.json" 2 build completed success bootstrapper-test completed success
+expect_merged "--expect-head is read in either letter case" "$d" --expect-head ABCDEF0
+
+d=$(new_case expect-head-other)
+expect_refused "--expect-head with another SHA refuses, naming the head it read" "$d" "$HEAD_SHA" --expect-head 1234567
+if has "$err" "1234567"; then ok "the refusal names the expected head too"; else bad "the refusal names the expected head too" "$err"; fi
+
+d=$(new_case expect-head-not-prefix)
+jq '.head.sha = "abcdef0123456789abcdef0123456789abcdef01"' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+jq -n '{files:[]}' >"$d/commit-abcdef0123456789abcdef0123456789abcdef01.json"
+set_test_merge "$d" "$BASE_SHA" abcdef0123456789abcdef0123456789abcdef01
+# "bcdef01" is inside the head (from its second character) but is not the start of it
+expect_refused "--expect-head must match the start of the head, not any part of it" "$d" "expected" --expect-head bcdef01
+
+d=$(new_case expect-head-differs-late)
+# the first 7 characters are the head's, the last one is not: the whole value is compared
+expect_refused "--expect-head compares all the characters it is given, not the first 7" "$d" "expected" --expect-head "${HEAD_SHA:0:39}b"
+
+d=$(new_case expect-head-dry-run)
+run_helper "$d" --expect-head 1234567 --dry-run
+if [ "$rc" = 1 ] && [ ! -e "$d/put.args" ] && has "$err" "expected"; then ok "a dry run refuses a head that is not the expected one too"; else bad "a dry run refuses a head that is not the expected one too (exit $rc)" "$err"; fi
+
+d=$(new_case expect-head-with-others)
+set_pr "$d" open true "$GOOD_TITLE" "$GOOD_BODY"
+run_helper "$d" --expect-head 1234567
+if [ "$rc" = 1 ] && [ "$(error_lines)" -ge 2 ] && has "$err" "is a draft" && has "$err" "expected"; then ok "the expected-head refusal is one reason among the others, all reported"; else bad "the expected-head refusal is one reason among the others, all reported (exit $rc, error lines $(error_lines))" "$err"; fi
+
+for v in abc12 abcdef 12345g7 "" 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; do
+  d=$(new_case "expect-head-bad-$v")
+  run_helper "$d" --expect-head "$v"
+  if [ "$rc" = 2 ] && has "$err" "7 to 40 hexadecimal" && [ ! -e "$d/put.args" ]; then ok "--expect-head '$v' is a usage error (exit 2)"; else bad "--expect-head '$v' is a usage error (exit 2) (exit $rc)" "$err"; fi
+done
+
+d=$(new_case expect-head-no-value)
+out=$(cd "$d" && env FAKE_DIR="$d" PATH="$tmp/fakebin:$PATH" CLAUDE_CODE_SESSION_ID="$DEFAULT_SID" bash "$HELPER" 7 --session-link "$LINK" --message-file "$d/message.txt" --expect-head 2>"$d/stderr")
+rc=$?
+if [ "$rc" = 2 ] && has "$(cat "$d/stderr")" "--expect-head needs a value"; then ok "--expect-head with no value is a usage error (exit 2)"; else bad "--expect-head with no value is a usage error (exit 2) (exit $rc)" "$(cat "$d/stderr")"; fi
+
+echo
+echo "passed: $pass, failed: $failed"
+[ "$failed" = 0 ]

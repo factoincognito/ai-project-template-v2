@@ -510,6 +510,8 @@ to fall out of a chat session.
   - Done when: the script and the check are on `main` with their tests, one real run on GitHub is green (L § 5 (1)), the tests show each refusal above, L § 14 is in `RULES.md`, and the PR that adds them is merged with the script.
   - Approved: Adam, 2026-12-18 05:07, "Do the port", to Clead's recommendation of 05:05 (port the script and the description check, and list edition PRs on the next PR that merges); (a) to (g) were put to him in chat at the start of the work.
 
+- **[NEXT] PBI-1.91** (follow-up of PBI-1.90; Clead, 2026-12-18) — The `.github/PULL_REQUEST_TEMPLATE.md` that ships with a bootstrapped project lacks the parts `pr-description-check.sh` demands of a code PR: "How tested", "What the reviewer should look at closely" and the session lines. PBI-1.90 ported the check without its tests of the template, because the shipped one fails them. Done when: the shipped template has those parts, `bootstrap/test-bootstrap-project.sh` pins them, and the check's tests of the template are added to `tools/test-pr-description-check.sh`. Whether a bootstrapped project also gets the check itself is a separate decision for Adam.
+
 ---
 
 ## Moved from the product office (2026-11-08)
