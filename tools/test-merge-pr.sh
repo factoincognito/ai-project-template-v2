@@ -1565,6 +1565,292 @@ printf '[{"filename":"memory/status.md","previous_filename":"STATUS.md"}]\n' >"$
 : >"$d/status-fails"
 expect_refused "a rename of STATUS.md is a change of it (the file is read at the head and is not there)" "$d" "cannot read STATUS.md"
 
+# ---------- PBI-1.93 (a): --check, the rules of a merge with no merge ----------
+
+# run_check <dir> [helper args...]: runs the helper as `--check 7`, with no session link, no message
+# file and no session ID in the environment; sets out, err, rc
+run_check() {
+  local d="$1"
+  shift
+  out=$(cd "$d" && env -u CLAUDE_CODE_SESSION_ID FAKE_DIR="$d" FAKE_MERGE_SHA="$MERGE_SHA" PATH="$tmp/fakebin:$PATH" \
+    bash "$HELPER" --check 7 "$@" 2>"$d/stderr")
+  rc=$?
+  err=$(cat "$d/stderr")
+}
+
+# expect_check <name> <dir> <exit code> <state> <phrase of the error output, or ""> [helper args...]:
+# the exit code and the state (the first word of the one line on stdout) are the wanted ones, nothing
+# was merged, and the phrase is in the output on stderr
+expect_check() {
+  local name="$1" d="$2" want_rc="$3" want_state="$4" phrase="$5" state lines
+  shift 5
+  run_check "$d" "$@"
+  state="${out%% *}"
+  lines=$(printf '%s\n' "$out" | wc -l | tr -d '[:space:]')
+  if [ "$rc" = "$want_rc" ] && [ "$state" = "$want_state" ] && [ "$lines" = 1 ] && [ ! -e "$d/put.args" ] && { [ -z "$phrase" ] || has "$err" "$phrase"; }; then
+    ok "$name"
+  else
+    bad "$name (exit $rc, wanted $want_rc; state '$state', wanted $want_state; stdout lines $lines; PUT recorded: $([ -e "$d/put.args" ] && echo yes || echo no); error output must contain: $phrase)" "$out"$'\n'"$err"
+  fi
+}
+
+# run_raw <dir> <helper args...>: runs the helper with the arguments as given, the session ID set
+run_raw() {
+  local d="$1"
+  shift
+  out=$(cd "$d" && env FAKE_DIR="$d" FAKE_MERGE_SHA="$MERGE_SHA" PATH="$tmp/fakebin:$PATH" CLAUDE_CODE_SESSION_ID="$DEFAULT_SID" \
+    bash "$HELPER" "$@" 2>"$d/stderr")
+  rc=$?
+  err=$(cat "$d/stderr")
+}
+
+# expect_check_usage <name> <dir> <helper args...>: exit 2, a usage error that names --check, no call to GitHub
+expect_check_usage() {
+  local name="$1" d="$2"
+  shift 2
+  run_raw "$d" "$@"
+  if [ "$rc" = 2 ] && has "$err" "--check" && has "$err" "usage:" && [ ! -e "$d/calls.log" ]; then
+    ok "$name"
+  else
+    bad "$name (exit $rc, wanted 2; no call to GitHub: $([ -e "$d/calls.log" ] && echo no || echo yes))" "$err"
+  fi
+}
+
+# add_run <dir> <name> <status> <conclusion ('' for none)> <completed_at ('' for none)>: one more check run on the head
+add_run() {
+  jq --arg n "$2" --arg s "$3" --arg c "$4" --arg t "$5" \
+    '.check_runs += [{name:$n,status:$s,conclusion:(if $c == "" then null else $c end),completed_at:(if $t == "" then null else $t end)}] | .total_count += 1' \
+    "$1/checks-1.json" >"$1/checks.tmp" && mv "$1/checks.tmp" "$1/checks-1.json"
+}
+
+# gated_case <name>: a PR that changes code and has a good verdict after the last check run
+gated_case() {
+  local g
+  g=$(new_case "$1")
+  set_files "$g" src/main.ts
+  set_comments "$g" "$GOOD_VERDICT" "$AFTER_CI"
+  echo "$g"
+}
+
+d=$(new_case check-good)
+expect_check "--check of a good PR: exit 0, state success, nothing merged, and no session link, message file or session ID needed" "$d" 0 success ""
+read -r st sha desc <<<"$out"
+if [ "$sha" = "$HEAD_SHA" ] && [ -n "$desc" ] && [ "${#desc}" -le 140 ]; then ok "the line on stdout is the state, the head SHA and a description of at most 140 characters"; else bad "the line on stdout is the state, the head SHA and a description of at most 140 characters" "$out"; fi
+calls=$(cat "$d/calls.log")
+if has "$calls" "repos/factoincognito/ai-project-template-v2/pulls/7" && ! has "$calls" "/merge"; then ok "--check reads the PR of its value and makes no merge call"; else bad "--check reads the PR of its value and makes no merge call" "$calls"; fi
+
+d=$(new_case check-repo)
+run_check "$d" --repo other/thing
+if [ "$rc" = 0 ] && has "$(cat "$d/calls.log")" "repos/other/thing/pulls/7" && ! has "$(cat "$d/calls.log")" "factoincognito"; then ok "--repo is taken with --check"; else bad "--repo is taken with --check (exit $rc)" "$err"; fi
+
+# every rule of the merge that is not left out refuses here too
+
+d=$(new_case check-closed)
+set_pr "$d" closed false "$GOOD_TITLE" "$GOOD_BODY"
+expect_check "--check refuses a PR that is not open" "$d" 1 failure "is not open"
+
+d=$(new_case check-draft)
+set_pr "$d" open true "$GOOD_TITLE" "$GOOD_BODY"
+expect_check "--check refuses a draft PR" "$d" 1 failure "is a draft"
+
+d=$(new_case check-claim-title)
+set_pr "$d" open false "[claim] $GOOD_TITLE" "$GOOD_BODY"
+expect_check "--check refuses a title that starts with [claim]" "$d" 1 failure "starts with [claim]"
+
+d=$(new_case check-title)
+set_pr "$d" open false 'wip(calc): add the thing' "$GOOD_BODY"
+expect_check "--check refuses a title of the wrong form" "$d" 1 failure "title does not read"
+
+d=$(new_case check-desc-link)
+set_pr "$d" open false "$GOOD_TITLE" "Adds the thing. Session ID $DEFAULT_SID."
+expect_check "--check refuses a description with no session link" "$d" 1 failure "no session link"
+
+d=$(new_case check-desc-id)
+set_pr "$d" open false "$GOOD_TITLE" "Adds the thing. Session $LINK."
+expect_check "--check refuses a description with no session ID" "$d" 1 failure "no session ID"
+
+d=$(new_case check-branch)
+jq '.head.ref = "my-branch"' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+expect_check "--check refuses a branch that is not <type>/<short-description>" "$d" 1 failure "branch of PR #7"
+
+d=$(new_case check-commit-trailers)
+printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 'feat(calc): bare')" "$(commit_obj c000002222222222222222222222222222222222 'feat(calc): bare too')" >"$d/commits-1.json"
+expect_check "--check refuses commits with no Session-ID: trailer" "$d" 1 failure "Session-ID: trailer"
+
+d=$(new_case check-first-commit-files)
+jq -n '{files:[{filename:"src/main.ts"}]}' >"$d/commit-c000001111111111111111111111111111111111.json"
+expect_check "--check refuses a PR whose first commit holds files" "$d" 1 failure "holds 1 file"
+
+d=$(new_case check-never-claimed)
+printf '[]\n' >"$d/timeline-1.json"
+expect_check "--check refuses a PR whose title never started with [claim]" "$d" 1 failure "never started with [claim]"
+
+d=$(new_case check-force-push)
+set_timeline "$d" 1 renamed "[claim] $GOOD_TITLE" "$GOOD_TITLE" head_ref_force_pushed "" ""
+expect_check "--check refuses a force-pushed head" "$d" 1 failure "force-pushed"
+
+d=$(new_case check-changelog)
+set_changelog "$d" 1 2 3 4 5
+expect_check "--check refuses a changelog that lacks an earlier merged PR" "$d" 1 failure "#6"
+
+d=$(new_case check-status-stale)
+set_files "$d" STATUS.md
+set_status "$d" 'Last update: 2026-12-06'
+expect_check "--check refuses a STATUS.md with a stale Last update" "$d" 1 failure "Last update"
+
+d=$(new_case check-author-comment)
+set_comments_by "$d" 'Merging now.' '2026-12-07T10:20:00Z' author-a
+expect_check "--check refuses a bare comment of the author's account" "$d" 1 failure "session link"
+
+d=$(new_case check-gate-no-verdict)
+set_files "$d" src/main.ts
+expect_check "--check refuses a PR that needs a review and has no verdict" "$d" 1 failure "no Crog review: comment"
+
+d=$(new_case check-gate-other-head)
+set_files "$d" src/main.ts
+set_comments "$d" "$(verdict_body abcdef0 'Crog review: APPROVE' yes yes yes)" "$AFTER_CI"
+expect_check "--check refuses a verdict that names another head" "$d" 1 failure "does not name the head"
+
+d=$(new_case check-gate-no-threat)
+set_files "$d" src/main.ts
+set_comments "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: APPROVE' yes yes no)" "$AFTER_CI"
+expect_check "--check refuses a verdict with no threat model" "$d" 1 failure "threat model"
+
+d=$(new_case check-gate-before-ci)
+set_files "$d" src/main.ts
+set_comments "$d" "$GOOD_VERDICT" '2026-12-07T09:59:00Z'
+expect_check "--check refuses a verdict posted before the last check run finished" "$d" 1 failure "not after the last check run"
+
+d=$(gated_case check-gate-good)
+expect_check "--check passes a PR that needs a review and has a good verdict" "$d" 0 success ""
+
+d=$(new_case check-pr-unreadable)
+: >"$d/pr-fails"
+expect_check "--check refuses a PR that cannot be read, and has no head to name" "$d" 1 failure "cannot read PR #7"
+if [ "$(awk '{print $2}' <<<"$out")" = "-" ]; then ok "a PR that cannot be read has '-' for its head on stdout"; else bad "a PR that cannot be read has '-' for its head on stdout" "$out"; fi
+
+d=$(new_case check-checks-unreadable)
+: >"$d/checks-fails"
+expect_check "--check refuses when the check runs of the head cannot be read" "$d" 1 failure "cannot read the check runs"
+
+# what it leaves out: the rules about the session link, the message file and the session ID, and the
+# rule that every check run of the head is green (the required checks of main cover that)
+
+d=$(new_case check-build-failing)
+set_checks "$d/checks-1.json" 2 build completed failure bootstrapper-test completed failure
+expect_check "--check does not judge failing check runs of the head" "$d" 0 success ""
+
+d=$(new_case check-no-runs)
+set_checks "$d/checks-1.json" 0
+expect_check "--check does not ask for a check run on the head" "$d" 0 success ""
+
+d=$(new_case check-required-missing)
+NO_DESCRIPTION_RUN=1 set_checks "$d/checks-1.json" 1 build completed success
+expect_check "--check does not ask for the required checks to have run" "$d" 0 success ""
+
+# what it prints
+
+d=$(new_case check-desc-one)
+set_pr "$d" closed false "$GOOD_TITLE" "$GOOD_BODY"
+run_check "$d"
+read -r st sha desc <<<"$out"
+if [ "$st" = failure ] && [[ "$desc" == "1 reason: "* ]] && [ "$(error_lines)" = 1 ]; then ok "one reason: one error line, and '1 reason: ' with the reason as the description"; else bad "one reason: one error line, and '1 reason: ' with the reason as the description (error lines $(error_lines))" "$out"; fi
+
+d=$(new_case check-desc-two)
+set_pr "$d" open true 'wip(calc): add the thing' "$GOOD_BODY"
+run_check "$d"
+read -r st sha desc <<<"$out"
+if [ "$rc" = 1 ] && [ "$(error_lines)" = 2 ] && [[ "$desc" == "2 reasons: "* ]]; then ok "two reasons: both are error lines, and the description counts them"; else bad "two reasons: both are error lines, and the description counts them (error lines $(error_lines))" "$out"; fi
+
+d=$(new_case check-desc-long)
+long=$(printf 'x%.0s' $(seq 1 300))
+set_pr "$d" open false "wip(calc): $long" "$GOOD_BODY"
+run_check "$d"
+read -r st sha desc <<<"$out"
+if [ "$st" = failure ] && [ "${#desc}" -le 140 ] && [[ "$desc" == *... ]]; then ok "a long reason is cut to 140 characters and ends in ..."; else bad "a long reason is cut to 140 characters and ends in ... (${#desc} characters)" "$out"; fi
+
+d=$(new_case check-desc-multiline)
+set_pr "$d" open false "$GOOD_TITLE" "Adds the thing."
+run_check "$d"
+if [ "$(printf '%s\n' "$out" | wc -l | tr -d '[:space:]')" = 1 ]; then ok "the description is one line"; else bad "the description is one line" "$out"; fi
+
+# pending: a check run of the head, other than the lock, is not completed
+
+d=$(gated_case check-pending)
+set_checks "$d/checks-1.json" 2 build in_progress '' bootstrapper-test completed success
+expect_check "--check says pending, exit 3, while a check run of the head is not completed" "$d" 3 pending "pending"
+if [ "$(error_lines)" = 0 ]; then ok "pending is not a refusal: no error line"; else bad "pending is not a refusal: no error line" "$err"; fi
+
+d=$(gated_case check-pending-queued)
+set_checks "$d/checks-1.json" 2 build queued '' bootstrapper-test completed success
+expect_check "a queued check run is pending too" "$d" 3 pending "pending"
+
+d=$(gated_case check-pending-verdict-early)
+set_comments "$d" "$GOOD_VERDICT" '2026-12-07T09:59:00Z'
+set_checks "$d/checks-1.json" 2 build in_progress '' bootstrapper-test completed success
+expect_check "the time of the verdict is not judged while a check run is not completed" "$d" 3 pending "pending"
+
+d=$(new_case check-pending-records)
+set_checks "$d/checks-1.json" 2 build in_progress '' bootstrapper-test completed success
+expect_check "a PR that needs no review is pending while a check run is not completed" "$d" 3 pending "pending"
+
+d=$(gated_case check-pending-and-reason)
+set_pr "$d" open true "$GOOD_TITLE" "$GOOD_BODY"
+set_checks "$d/checks-1.json" 2 build in_progress '' bootstrapper-test completed success
+expect_check "a reason beats pending: the state is failure" "$d" 1 failure "is a draft"
+
+d=$(gated_case check-lock-run-open)
+add_run "$d" lock-run in_progress '' ''
+add_run "$d" lock queued '' ''
+expect_check "check runs of the lock that are not completed are left out: success" "$d" 0 success ""
+
+d=$(gated_case check-lock-run-late)
+add_run "$d" lock-run completed success '2026-12-07T10:30:00Z'
+add_run "$d" lock completed success '2026-12-07T10:31:00Z'
+expect_check "check runs of the lock that finish after the verdict are left out of its time rule" "$d" 0 success ""
+
+d=$(gated_case check-other-run-late)
+add_run "$d" pack-web completed success '2026-12-07T10:30:00Z'
+expect_check "a check run of another name that finishes after the verdict still refuses" "$d" 1 failure "not after the last check run"
+
+# the merge itself leaves the lock's own check runs out of its rules too
+
+d=$(new_case merge-lock-run-failed)
+add_run "$d" lock-run completed failure '2026-12-07T10:30:00Z'
+expect_merged "a merge ignores a failed check run of the lock job (its verdict is the commit status)" "$d"
+
+d=$(new_case merge-lock-cancelled)
+add_run "$d" lock-run completed cancelled '2026-12-07T10:30:00Z'
+add_run "$d" lock completed cancelled '2026-12-07T10:30:00Z'
+expect_merged "a merge ignores cancelled check runs of the lock job" "$d"
+
+d=$(gated_case merge-lock-run-late)
+add_run "$d" lock-run completed success '2026-12-07T10:30:00Z'
+expect_merged "a merge does not count the lock job's check run in the time of the verdict" "$d"
+
+# usage errors: exit 2, before any call to GitHub
+
+d=$(new_case check-usage-nan)
+expect_check_usage "--check with a value that is not a number is a usage error" "$d" --check abc
+d=$(new_case check-usage-novalue)
+expect_check_usage "--check with no value is a usage error" "$d" --check
+d=$(new_case check-usage-positional)
+expect_check_usage "--check with a PR number of its own is a usage error" "$d" --check 7 8
+d=$(new_case check-usage-positional-first)
+expect_check_usage "a PR number before --check is a usage error" "$d" 8 --check 7
+d=$(new_case check-usage-twice)
+expect_check_usage "--check given twice is a usage error" "$d" --check 7 --check 8
+d=$(new_case check-usage-link)
+expect_check_usage "--check with --session-link is a usage error" "$d" --check 7 --session-link "$LINK"
+d=$(new_case check-usage-message)
+expect_check_usage "--check with --message-file is a usage error" "$d" --check 7 --message-file "$d/message.txt"
+d=$(new_case check-usage-coauthor)
+expect_check_usage "--check with --co-author is a usage error" "$d" --check 7 --co-author 'Some One <some@example.com>'
+d=$(new_case check-usage-expect-head)
+expect_check_usage "--check with --expect-head is a usage error" "$d" --check 7 --expect-head 1234567
+d=$(new_case check-usage-dry-run)
+expect_check_usage "--check with --dry-run is a usage error" "$d" --check 7 --dry-run
+
 echo
 echo "passed: $pass, failed: $failed"
 [ "$failed" = 0 ]
