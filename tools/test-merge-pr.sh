@@ -266,7 +266,7 @@ set_comments() {
   local d="$1" arr='[]'
   shift
   while [ $# -gt 0 ]; do
-    arr=$(jq -c --arg b "$1" --arg t "$2" '. + [{body:$b,created_at:$t}]' <<<"$arr")
+    arr=$(jq -c --arg b "$1" --arg t "$2" '. + [{body:$b,created_at:$t,author_association:"MEMBER"}]' <<<"$arr")
     shift 2
   done
   printf '%s\n' "$arr" >"$d/comments-1.json"
@@ -277,7 +277,23 @@ set_comments_by() {
   local d="$1" arr='[]'
   shift
   while [ $# -gt 0 ]; do
-    arr=$(jq -c --arg b "$1" --arg t "$2" --arg u "$3" '. + [{body:$b,created_at:$t,user:{login:$u}}]' <<<"$arr")
+    arr=$(jq -c --arg b "$1" --arg t "$2" --arg u "$3" '. + [{body:$b,created_at:$t,user:{login:$u},author_association:"MEMBER"}]' <<<"$arr")
+    shift 3
+  done
+  printf '%s\n' "$arr" >"$d/comments-1.json"
+}
+
+# set_comments_assoc <dir> then triples <body> <created_at> <author_association>: issue comments with
+# the association of their author to the repository; "-" leaves the field out, as an API that has none
+set_comments_assoc() {
+  local d="$1" arr='[]'
+  shift
+  while [ $# -gt 0 ]; do
+    if [ "$3" = "-" ]; then
+      arr=$(jq -c --arg b "$1" --arg t "$2" '. + [{body:$b,created_at:$t,user:{login:"someone"}}]' <<<"$arr")
+    else
+      arr=$(jq -c --arg b "$1" --arg t "$2" --arg a "$3" '. + [{body:$b,created_at:$t,user:{login:"someone"},author_association:$a}]' <<<"$arr")
+    fi
     shift 3
   done
   printf '%s\n' "$arr" >"$d/comments-1.json"
@@ -1176,7 +1192,7 @@ python3 -I - "$d" "$GOOD_VERDICT" "$AFTER_CI" <<'PYEOF2'
 import json, sys
 d, good, t = sys.argv[1:4]
 json.dump([{"body": "chat %d" % i, "created_at": "2026-12-07T09:00:00Z"} for i in range(100)], open(d + "/comments-1.json", "w"))
-json.dump([{"body": good, "created_at": t}], open(d + "/comments-2.json", "w"))
+json.dump([{"body": good, "created_at": t, "author_association": "MEMBER"}], open(d + "/comments-2.json", "w"))
 PYEOF2
 expect_merged "a verdict on page 2 of the comments is found" "$d"
 
@@ -1257,6 +1273,49 @@ set_checks "$d/checks-1.json" 3 build completed success bootstrapper-test comple
 jq '.check_runs[2].completed_at = "2026-12-07T10:30:00Z"' "$d/checks-1.json" >"$d/checks.tmp" && mv "$d/checks.tmp" "$d/checks-1.json"
 set_comments "$d" "$GOOD_VERDICT" "$AFTER_CI"
 expect_merged "a later run of the description check does not outdate the verdict" "$d"
+
+# ---------- PBI-1.96: a verdict counts only from an account that may review ----------
+
+STRANGER_ASSOCS="NONE CONTRIBUTOR FIRST_TIME_CONTRIBUTOR FIRST_TIMER MANNEQUIN member Member"
+for assoc in OWNER MEMBER COLLABORATOR; do
+  d=$(new_case "gate-assoc-$assoc")
+  set_files "$d" src/main.ts
+  set_comments_assoc "$d" "$GOOD_VERDICT" "$AFTER_CI" "$assoc"
+  expect_merged "a verdict of an account with the association $assoc counts" "$d"
+done
+for assoc in $STRANGER_ASSOCS; do
+  d=$(new_case "gate-assoc-$assoc")
+  set_files "$d" src/main.ts
+  set_comments_assoc "$d" "$GOOD_VERDICT" "$AFTER_CI" "$assoc"
+  expect_refused "a verdict of an account with the association $assoc does not count" "$d" "no Crog review: comment"
+done
+d=$(new_case gate-assoc-missing)
+set_files "$d" src/main.ts
+set_comments_assoc "$d" "$GOOD_VERDICT" "$AFTER_CI" -
+expect_refused "a verdict whose comment has no association does not count" "$d" "no Crog review: comment"
+
+d=$(new_case gate-assoc-stranger-after-approve)
+set_files "$d" src/main.ts
+set_comments_assoc "$d" "$GOOD_VERDICT" "$AFTER_CI" MEMBER "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: CHANGES NEEDED' yes yes yes)" '2026-12-07T10:10:00Z' NONE
+expect_merged "a stranger's later CHANGES NEEDED does not replace the latest verdict" "$d"
+
+d=$(new_case gate-assoc-stranger-over-changes)
+set_files "$d" src/main.ts
+set_comments_assoc "$d" "$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: CHANGES NEEDED' yes yes yes)" '2026-12-07T10:01:00Z' MEMBER "$GOOD_VERDICT" "$AFTER_CI" NONE
+expect_refused "a stranger's APPROVE does not replace a CHANGES NEEDED of a member" "$d" "is not an APPROVE"
+
+d=$(new_case gate-assoc-stranger-no-threat)
+set_files "$d" src/main.ts
+set_comments_assoc "$d" "Crog review: APPROVE" '2026-12-07T09:00:00Z' NONE "$GOOD_VERDICT" "$AFTER_CI" MEMBER
+expect_merged "a stranger's Crog review: comment with no threat model does not block a merge" "$d"
+
+d=$(new_case gate-assoc-stranger-no-threat-ungated)
+set_comments_assoc "$d" "Crog review: APPROVE" '2026-12-07T09:00:00Z' NONE
+expect_merged "a stranger's Crog review: comment on a PR that needs no review does not block a merge" "$d"
+
+d=$(new_case gate-assoc-member-no-threat)
+set_comments_assoc "$d" "Crog review: APPROVE" '2026-12-07T09:00:00Z' MEMBER
+expect_refused "a member's Crog review: comment with no threat model still blocks a merge" "$d" "threat model"
 
 d=$(new_case gate-other-comments)
 set_files "$d" src/main.ts
@@ -1723,6 +1782,22 @@ expect_check "--check refuses a verdict posted before the last check run finishe
 
 d=$(gated_case check-gate-good)
 expect_check "--check passes a PR that needs a review and has a good verdict" "$d" 0 success ""
+
+for assoc in NONE CONTRIBUTOR FIRST_TIME_CONTRIBUTOR; do
+  d=$(new_case "check-gate-assoc-$assoc")
+  set_files "$d" src/main.ts
+  set_comments_assoc "$d" "$GOOD_VERDICT" "$AFTER_CI" "$assoc"
+  expect_check "--check does not count a verdict of an account with the association $assoc" "$d" 1 failure "no Crog review: comment"
+done
+
+d=$(new_case check-gate-assoc-stranger-no-threat)
+set_files "$d" src/main.ts
+set_comments_assoc "$d" "Crog review: APPROVE" '2026-12-07T09:00:00Z' NONE "$GOOD_VERDICT" "$AFTER_CI" MEMBER
+expect_check "--check ignores a stranger's Crog review: comment with no threat model" "$d" 0 success ""
+
+d=$(new_case check-gate-assoc-stranger-ungated)
+set_comments_assoc "$d" "Crog review: APPROVE" '2026-12-07T09:00:00Z' NONE
+expect_check "--check ignores a stranger's Crog review: comment on a PR that needs no review" "$d" 0 success ""
 
 d=$(new_case check-pr-unreadable)
 : >"$d/pr-fails"

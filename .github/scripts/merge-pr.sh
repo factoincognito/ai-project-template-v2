@@ -61,7 +61,9 @@
 # docs/NEXT_SESSION.md and memory/, RULES.md § 28 (1) (c); a renamed file counts by both its
 # names), unless its latest "Crog review:" comment is an APPROVE that names the head, the session
 # link and ID and a threat model, and was posted after the last check run (other than the
-# description check) of the head finished (Process P-3 §§ 1 (2), 2 (5), 3 (1)).
+# description check) of the head finished (Process P-3 §§ 1 (2), 2 (5), 3 (1)). Only a comment
+# whose author_association is OWNER, MEMBER or COLLABORATOR counts as a "Crog review:" comment at
+# all, here and in the rule on the threat model of every one of them (PBI-1.96).
 # It also refuses a PR whose timeline has a head_ref_force_pushed event (Process P-2 § 7 (2); a
 # Rules edition PR too), one with a Crog review: comment, the latest or an earlier one, that holds
 # no statement of the threat model (Process P-3 § 3 (1)), one with a comment of the account that
@@ -572,12 +574,16 @@ if [ "$pr_ok" = 1 ]; then
       [ "$bare" = 0 ] || reasons+=("$bare comment(s) of the account $author on PR #$pr hold no session link or no session ID in UUID form (Process P-2 § 4 (5))") # rule: comment-session
     fi
   fi
+  # A Crog review: comment counts only when GitHub says its author is the owner, a member or a
+  # collaborator of the repository (PBI-1.96); a stranger's comment, or one with no association,
+  # is neither a verdict nor a reason to refuse. Everything below that reads a verdict uses this.
+  reviewer='select((.author_association? // "") | IN("OWNER", "MEMBER", "COLLABORATOR"))'
   # Every Crog review: comment has a threat model (Process P-3 § 3 (1)), on every PR that has one.
   # On a PR that needs a review the latest is judged below as its own reason, so only the earlier
   # ones are counted here.
   if [ "$cmts_ok" = 1 ]; then
     if [ -n "${gated:-}" ]; then slice='.[:-1]'; else slice='.'; fi
-    no_threat="$(jq -s -r "[.[] | select((.body // \"\") | startswith(\"Crog review:\"))] | sort_by(.created_at) | $slice | map(select((.body // \"\") | test(\"threat model\"; \"i\") | not)) | length" "$cmts" 2>&1)"
+    no_threat="$(jq -s -r "[.[] | $reviewer | select((.body // \"\") | startswith(\"Crog review:\"))] | sort_by(.created_at) | $slice | map(select((.body // \"\") | test(\"threat model\"; \"i\") | not)) | length" "$cmts" 2>&1)"
     if ! [[ "$no_threat" =~ ^[0-9]+$ ]]; then
       reasons+=("cannot judge the Crog review: comments of PR #$pr: $no_threat") # rule: verdict-threat-judge
     else
@@ -585,7 +591,7 @@ if [ "$pr_ok" = 1 ]; then
     fi
   fi
   if [ "$cmts_ok" = 1 ] && [ -n "${gated:-}" ]; then
-    verdict="$(jq -s -c '[.[] | select((.body // "") | startswith("Crog review:"))] | sort_by(.created_at) | last // empty' "$cmts")"
+    verdict="$(jq -s -c "[.[] | $reviewer | select((.body // \"\") | startswith(\"Crog review:\"))] | sort_by(.created_at) | last // empty" "$cmts")"
     [ -n "$verdict" ] || reasons+=("PR #$pr changes files that need a review ($gated) and has no Crog review: comment") # rule: verdict-none
     if [ -n "$verdict" ]; then
       vbody="$(jq -r '.body' <<<"$verdict")"
