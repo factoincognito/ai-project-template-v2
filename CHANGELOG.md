@@ -20,6 +20,7 @@ A bootstrapped project records the tag it was built from.
 - Backlog: PBI-1.95 marked done and moved to `docs/BACKLOG-DONE.md`; PBI-1.97 added and the `lock.yml` header comment added to PBI-1.94 (#586)
 - `.github/scripts/merge-pr.sh --check` judges the check runs of the head as a merge does, `description` and the `pack-*` runs included, with `lock` and `lock-run` left out; a run not completed, or a required check with no run yet, gives "pending" (PBI-1.95, #585)
 - Backlog: the decision on PBI-1.95 recorded: `--check` judges `description` and the `pack-*` runs too (#583)
+- Rules edition `2026-12-19-8bd29a3` taken (PR #594)
 - Rules edition `2026-12-19-6548c10` taken (PR #592)
 - Rules edition `2026-12-19-29318d8` taken (PR #589)
 - Rules edition `2026-12-18-c686691` taken (PR #587)
