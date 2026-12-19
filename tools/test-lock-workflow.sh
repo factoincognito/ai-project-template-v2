@@ -170,6 +170,11 @@ problems() {
   if grep -qF 'not a required check' "$f"; then
     echo "the header comment says that lock is not a required check"
   fi
+  # the residual of the issue_comment events is accepted (RULES.md L § 14 (6)), not waiting for a decision
+  grep -qF 'that residual is accepted' "$f" || echo "the header comment does not say that the residual of the issue_comment events is accepted"
+  if grep -qF 'to be settled before' "$f"; then
+    echo "the header comment says that the residual is to be settled before lock is required"
+  fi
   return 0
 }
 
@@ -240,6 +245,8 @@ if [ -f "$LOCK" ]; then
   mutate "cancel in progress" 's/cancel-in-progress: false/cancel-in-progress: true/'
   mutate "the header says lock is not required" 's/It is a required check of main/It is not a required check yet/'
   mutate "the header does not say lock is required" 's/It is a required check of main/It is a status of main/'
+  mutate "the header says the residual is to be settled" 's/that residual is accepted/that residual is to be settled before/'
+  mutate "the header does not say the residual is accepted" 's/that residual is accepted/that residual is open/'
 fi
 
 echo
