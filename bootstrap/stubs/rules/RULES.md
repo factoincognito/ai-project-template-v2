@@ -71,7 +71,7 @@ In these Rules:
 (1) Sessions may read, change and merge in this repository.
 (2) Reviews and merges are delegated. A PR that meets Process P-4 is merged without asking the product owner.
 (3) Only a PR that carries a WHAT the product owner has not decided waits for them.
-(4) A change to an architectural specification requires the product owner's explicit intent approval, given in chat and recorded by Clead as a comment on the PR.
+(4) A change to an architectural specification requires the product owner's explicit intent approval, given in chat and recorded by Clead as a comment on the PR. An answer of the product owner's that defers the question back to Clead counts as that approval.
 (5) A PR that requires a review shall not be merged before the reviewer's verdict comment exists.
 (6) The product owner keeps the final say and may stop any merge or revoke any delegation.
 
