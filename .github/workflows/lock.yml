@@ -6,9 +6,9 @@ name: Lock
 # head are judged as a merge does, the runs named `lock` and `lock-run` left out), failure when one
 # is (the first reason and their number are the description), pending while a check run of the head
 # is not completed or a required check has no run yet. It is a commit status, not a check run: it
-# can be made a required check of main without a check run of the same name being read as a run of
-# the head. It is not a required check yet (PBI-1.93 (c); RULES.md L § 7 (2)). Template-only: this
-# file is not in bootstrap/manifest.txt and never ships.
+# can be a required check of main without a check run of the same name being read as a run of the
+# head. It is a required check of main (RULES.md L § 7 (2)). Template-only: this file is not in
+# bootstrap/manifest.txt and never ships.
 # Its wiring is pinned by tools/test-lock-workflow.sh, the run block by tools/test-lock-run.sh.
 #
 # The job posts `pending` on the head before it runs the check, so a run that stops half way (a

@@ -12,6 +12,7 @@ A bootstrapped project records the tag it was built from.
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- `.github/workflows/lock.yml`: the header comment says `lock` is a required check of `main` (comment lines only, #596)
 - `RULES.md` L § 7 (2) names `lock` as the third required check of `main`, L § 14 (5) and (6) describe the job and its two accepted residuals, the README says three required checks, and PBI-1.93 is marked done and moved to `docs/BACKLOG-DONE.md` (PBI-1.93, #593)
 - Backlog: PBI-1.98 done and moved to `docs/BACKLOG-DONE.md`: the two residuals of the lock job's `issue_comment` events accepted and recorded, and the gate line of PBI-1.93 no longer waits for it (#591)
 - `.github/scripts/merge-pr.sh` takes a `Crog review:` comment as a verdict, and counts it in the threat-model rule, only when its `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR`; a stranger's comment changes nothing in a merge or in `--check` (PBI-1.96, #588)
