@@ -28,7 +28,7 @@ P-2 § 4 Claims
 P-2 § 5 Other sessions' work
 (1) At startup, and before opening or updating each PR, a session lists the open PRs and the branches other than the default branch. A branch without an open PR is not a claim.
 (2) A session does not edit files another open PR claims. It comments on that PR and settles the overlap there. Without an answer, the later claim (the higher PR number) waits until the earlier one is merged or closed.
-(3) A file to which many sessions add entries (a backlog, a staging file) is claimed per entry or section, not as a whole. Before numbering a new entry, the session checks the default branch and the open PRs that change the file; before merging, it merges the default branch in once more and renumbers if the number was taken.
+(3) A file to which many sessions add entries (a backlog, a staging file) is claimed per entry or section, not as a whole. Before numbering a new entry, the session checks the default branch and the open PRs that change the file; before merging, it merges the default branch in once more where, since the session last merged it in, the default branch has changed a file of the PR or the numbering of an entry, and renumbers if the number was taken.
 (4) Listing PRs and merging the default branch into one's branch are allowed at any time, also during a review or fix round.
 
 P-2 § 6 Abandoned claims
