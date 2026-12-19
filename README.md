@@ -417,9 +417,11 @@ What it enforces, how to check it works, and how to turn it on by hand:
 `docs/DEV_INFRASTRUCTURE.md`, "Branch protection runbook".
 
 **This repo's own checks** (they do not ship, so they are described
-here and not in `docs/DEV_INFRASTRUCTURE.md`). `main` has two required
-checks: `build` and `bootstrapper-test`. The second tests the release
-pipeline, which projects do not have. Its workflow
+here and not in `docs/DEV_INFRASTRUCTURE.md`). `main` has three required
+checks: `build`, `bootstrapper-test` and `lock`. The second tests the release
+pipeline, which projects do not have. The third is a commit status that
+`.github/workflows/lock.yml` sets on a pull request's head from the rules of
+the merge script (`RULES.md` L § 14 (5)). Its workflow
 (`bootstrapper.yml`) runs on pull requests to `main` and pushed `v*`
 tags only, not on branch pushes, and a newer push to a pull request
 cancels the older run. Each OS leg of the bootstrap script's tests runs
