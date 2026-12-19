@@ -13,6 +13,7 @@ A bootstrapped project records the tag it was built from.
 
 ### Changed
 - `.github/workflows/lock.yml`: the header comment says `lock` is a required check of `main` (comment lines only), and `tools/test-lock-workflow.sh` pins the sentence (#596)
+- Changelog: the second copies of the lines of the Rules edition PRs #587 and #589 removed (#595)
 - `RULES.md` L § 7 (2) names `lock` as the third required check of `main`, L § 14 (5) and (6) describe the job and its two accepted residuals, the README says three required checks, and PBI-1.93 is marked done and moved to `docs/BACKLOG-DONE.md` (PBI-1.93, #593)
 - Backlog: PBI-1.98 done and moved to `docs/BACKLOG-DONE.md`: the two residuals of the lock job's `issue_comment` events accepted and recorded, and the gate line of PBI-1.93 no longer waits for it (#591)
 - `.github/scripts/merge-pr.sh` takes a `Crog review:` comment as a verdict, and counts it in the threat-model rule, only when its `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR`; a stranger's comment changes nothing in a merge or in `--check` (PBI-1.96, #588)
@@ -23,8 +24,6 @@ A bootstrapped project records the tag it was built from.
 - Backlog: the decision on PBI-1.95 recorded: `--check` judges `description` and the `pack-*` runs too (#583)
 - Rules edition `2026-12-19-8bd29a3` taken (PR #594)
 - Rules edition `2026-12-19-6548c10` taken (PR #592)
-- Rules edition `2026-12-19-29318d8` taken (PR #589)
-- Rules edition `2026-12-18-c686691` taken (PR #587)
 - Backlog: the count lines of PBI-1.82 to PBI-1.84 say that a Rules edition PR needs no review and is not counted (#582)
 - Backlog: the shadow count line of PBI-1.93 corrected (#581)
 - Backlog: the records of the lock (#579): the progress line of PBI-1.93 and the follow-ups PBI-1.94 to PBI-1.96 (#580)
