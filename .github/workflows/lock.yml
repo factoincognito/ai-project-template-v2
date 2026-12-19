@@ -17,7 +17,7 @@ name: Lock
 # a commit, so a head that two open pull requests share gets the worst state of the two. The head is
 # known before any read for a `pull_request` and a `workflow_run` event (the payload has it). An
 # `issue_comment` event has only the pull request's number, so a failed read of that pull request
-# leaves the status as it was: that residual is PBI-1.98, to be settled before `lock` is required.
+# leaves the status as it was: that residual is accepted (PBI-1.98; RULES.md L § 14 (6)).
 #
 # The workflow runs for events of a public repository, on text that strangers can write. So the job
 # has `statuses: write` and read access and nothing else; it checks out the default branch and never
