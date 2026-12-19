@@ -164,6 +164,12 @@ problems() {
   has_code -qE '^[[:space:]]+group:.*github\.event\.workflow_run\.head_sha' || echo "the concurrency group has no head SHA of a workflow_run event (a fork's included)"
   has_code -qE '^[[:space:]]+group:.*github\.event\.issue\.number' || echo "the concurrency group has no pull request number for an issue_comment event"
   has_code -qE '^[[:space:]]+cancel-in-progress:[[:space:]]*false[[:space:]]*$' || echo "cancel-in-progress is not false"
+
+  # the header comment says what stops a merge: `lock` is a required check of main (RULES.md L § 7 (2))
+  grep -qF 'It is a required check of main' "$f" || echo "the header comment does not say that lock is a required check of main"
+  if grep -qF 'not a required check' "$f"; then
+    echo "the header comment says that lock is not a required check"
+  fi
   return 0
 }
 
@@ -232,6 +238,8 @@ if [ -f "$LOCK" ]; then
   mutate "the head of a workflow_run event not taken" '/EVENT_HEAD_SHA:/s/ \|\| github\.event\.workflow_run\.head_sha//'
   mutate "the head SHA of the pull request read elsewhere" 's/^(          RUN_URL: ).*/\1${{ github.event.pull_request.head.sha }}/'
   mutate "cancel in progress" 's/cancel-in-progress: false/cancel-in-progress: true/'
+  mutate "the header says lock is not required" 's/It is a required check of main/It is not a required check yet/'
+  mutate "the header does not say lock is required" 's/It is a required check of main/It is a status of main/'
 fi
 
 echo
