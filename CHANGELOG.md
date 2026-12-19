@@ -12,6 +12,7 @@ A bootstrapped project records the tag it was built from.
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- `tools/test-lock-workflow.sh`: two self-tests keep the good header sentence and add the bad one, so each negative pin on the header of `lock.yml` (not a required check, to be settled before) is caught only by its own pin (#599)
 - `.github/workflows/lock.yml`: the header comment says the residual of the `issue_comment` events is accepted, not to be settled before `lock` is required (comment line only), and `tools/test-lock-workflow.sh` pins the sentence (#598)
 - `.github/workflows/lock.yml`: the header comment says `lock` is a required check of `main` (comment lines only), and `tools/test-lock-workflow.sh` pins the sentence (#596)
 - Changelog: the second copies of the lines of the Rules edition PRs #587 and #589 removed (#595)
