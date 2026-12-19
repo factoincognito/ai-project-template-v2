@@ -247,6 +247,9 @@ if [ -f "$LOCK" ]; then
   mutate "the header does not say lock is required" 's/It is a required check of main/It is a status of main/'
   mutate "the header says the residual is to be settled" 's/that residual is accepted/that residual is to be settled before/'
   mutate "the header does not say the residual is accepted" 's/that residual is accepted/that residual is open/'
+  # these two keep the good sentence and add the bad one, so only the negative pin can catch them
+  mutate "the header says lock is required and not required" 's/It is a required check of main/It is a required check of main. It is not a required check yet/'
+  mutate "the header says the residual is accepted and to be settled" 's/that residual is accepted/that residual is accepted, to be settled before/'
 fi
 
 echo
