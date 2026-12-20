@@ -81,7 +81,7 @@ case "$path" in
     if [ -f "$d/status-fails" ]; then echo '{"message":"Not Found"}'; exit 1; fi
     cat "$d/status-contents.json" ;;
   repos/*/*/pulls/*/commits)
-    if [ -f "$d/commits-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
+    if [ -f "$d/commits-fails" ] || [ -f "$d/commits-fails-$page" ]; then echo '{"message":"Server Error"}'; exit 1; fi
     if [ -f "$d/commits-$page.json" ]; then cat "$d/commits-$page.json"; else echo '[]'; fi ;;
   repos/*/*/pulls/*/files)
     if [ -f "$d/files-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
@@ -135,9 +135,22 @@ has() {
   return 1
 }
 
-# commit_obj <sha> <message>: one entry of the commits list
+# commit_obj <sha> <message>: one entry of the commits list, an ordinary commit with one parent
 commit_obj() {
-  jq -cn --arg sha "$1" --arg msg "$2" --arg date "${HEAD_DATE}" '{sha:$sha,commit:{message:$msg,committer:{date:$date}}}'
+  jq -cn --arg sha "$1" --arg msg "$2" --arg date "${HEAD_DATE}" --arg p "$BASE_SHA" '{sha:$sha,parents:[{sha:$p}],commit:{message:$msg,committer:{date:$date}}}'
+}
+
+# merge_commit_obj <sha> <message>: one entry of the commits list, a merge commit with two parents
+merge_commit_obj() {
+  jq -cn --arg sha "$1" --arg msg "$2" --arg date "${HEAD_DATE}" --arg p1 "$BASE_SHA" --arg p2 "$HEAD_SHA" '{sha:$sha,parents:[{sha:$p1},{sha:$p2}],commit:{message:$msg,committer:{date:$date}}}'
+}
+
+# conflict_msg <path>...: the message of a merge of main that stopped on conflicts in the paths and
+# was finished with `git commit --no-edit`, as tools/merge-main.sh makes it: git leaves the
+# "# Conflicts:" block, one line "#", a tab and the path for each file, after the trailers
+conflict_msg() {
+  printf 'Merge origin/main into ci/the-thing\n\nClaude-Session: %s\nSession-ID: %s\n\n# Conflicts:\n' "$LINK" "$DEFAULT_SID"
+  for f in "$@"; do printf '#\t%s\n' "$f"; done
 }
 
 good_commit_msg() {
@@ -551,7 +564,7 @@ set_checks "$d/checks-1.json" 3 build completed success bootstrapper-test comple
 expect_merged "a green description check is accepted" "$d"
 
 d=$(new_case commit-message-not-string)
-printf '[%s,{"sha":"c000002222222222222222222222222222222222","commit":{"message":5}}]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" >"$d/commits-1.json"
+printf '[%s,{"sha":"c000002222222222222222222222222222222222","parents":[{"sha":"dddddddddddddddddddddddddddddddddddddddd"}],"commit":{"message":5}}]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" >"$d/commits-1.json"
 expect_refused "a commit whose message is not a string is refused, not counted as having its trailers" "$d" "cannot judge the trailers"
 
 d=$(new_case env-unset)
@@ -751,9 +764,9 @@ d=$(new_case changelog-head-date-earliest)
 # head), the first one listed is the earliest (10:00) and the last one is 11:00; the date that counts is
 # the earliest committer date (the first commit of the PR), whatever the order
 printf '[%s,%s,%s]\n' \
-  "$(jq -cn '{sha:"c000001111111111111111111111111111111111",commit:{message:"x",committer:{date:"2026-12-07T10:00:00Z"}}}')" \
-  "$(jq -cn --arg s "$HEAD_SHA" --arg d "$HEAD_DATE" '{sha:$s,commit:{message:"x",committer:{date:$d}}}')" \
-  "$(jq -cn '{sha:"c000003333333333333333333333333333333333",commit:{message:"x",committer:{date:"2026-12-07T11:00:00Z"}}}')" >"$d/commits-1.json"
+  "$(jq -cn '{sha:"c000001111111111111111111111111111111111",parents:[{sha:"dddddddddddddddddddddddddddddddddddddddd"}],commit:{message:"x",committer:{date:"2026-12-07T10:00:00Z"}}}')" \
+  "$(jq -cn --arg s "$HEAD_SHA" --arg d "$HEAD_DATE" '{sha:$s,parents:[{sha:"dddddddddddddddddddddddddddddddddddddddd"}],commit:{message:"x",committer:{date:$d}}}')" \
+  "$(jq -cn '{sha:"c000003333333333333333333333333333333333",parents:[{sha:"dddddddddddddddddddddddddddddddddddddddd"}],commit:{message:"x",committer:{date:"2026-12-07T11:00:00Z"}}}')" >"$d/commits-1.json"
 set_closed "$d" 9@2026-12-07T10:30:00Z 8@2026-12-07T09:59:59Z 6 5 4 3 2 1
 expect_refused "the changelog is asked for the PRs merged before the earliest commit date of the PR, whatever the order of its commits" "$d" "has no line that names the merged PRs #8"
 if ! has "$err" "#9"; then ok "a PR merged after the first commit, before the head, is not named"; else bad "a PR merged after the first commit, before the head, is not named" "$err"; fi
@@ -761,8 +774,8 @@ if ! has "$err" "#9"; then ok "a PR merged after the first commit, before the he
 d=$(new_case changelog-merged-during-work)
 # the first commit is from 10:00, the head from 12:00; PR 9 merged at 11:00, while the PR was in work
 printf '[%s,%s]\n' \
-  "$(jq -cn --arg m "$(good_commit_msg)" '{sha:"c000001111111111111111111111111111111111",commit:{message:$m,committer:{date:"2026-12-07T10:00:00Z"}}}')" \
-  "$(jq -cn --arg m "$(good_commit_msg)" --arg s "$HEAD_SHA" --arg d "$HEAD_DATE" '{sha:$s,commit:{message:$m,committer:{date:$d}}}')" >"$d/commits-1.json"
+  "$(jq -cn --arg m "$(good_commit_msg)" '{sha:"c000001111111111111111111111111111111111",parents:[{sha:"dddddddddddddddddddddddddddddddddddddddd"}],commit:{message:$m,committer:{date:"2026-12-07T10:00:00Z"}}}')" \
+  "$(jq -cn --arg m "$(good_commit_msg)" --arg s "$HEAD_SHA" --arg d "$HEAD_DATE" '{sha:$s,parents:[{sha:"dddddddddddddddddddddddddddddddddddddddd"}],commit:{message:$m,committer:{date:$d}}}')" >"$d/commits-1.json"
 set_closed "$d" 9@2026-12-07T11:00:00Z 6 5 4 3 2 1
 expect_merged "a PR merged while this PR was in work needs no line here (PBI-1.357: no new head for each merge)" "$d"
 set_closed "$d" 9@2026-12-07T09:59:59Z 6 5 4 3 2 1
@@ -771,13 +784,13 @@ expect_refused "a PR merged before the first commit of this PR needs its line" "
 
 d=$(new_case changelog-merged-at-first-commit)
 printf '[%s,%s]\n' \
-  "$(jq -cn --arg m "$(good_commit_msg)" '{sha:"c000001111111111111111111111111111111111",commit:{message:$m,committer:{date:"2026-12-07T10:00:00Z"}}}')" \
-  "$(jq -cn --arg m "$(good_commit_msg)" --arg s "$HEAD_SHA" --arg d "$HEAD_DATE" '{sha:$s,commit:{message:$m,committer:{date:$d}}}')" >"$d/commits-1.json"
+  "$(jq -cn --arg m "$(good_commit_msg)" '{sha:"c000001111111111111111111111111111111111",parents:[{sha:"dddddddddddddddddddddddddddddddddddddddd"}],commit:{message:$m,committer:{date:"2026-12-07T10:00:00Z"}}}')" \
+  "$(jq -cn --arg m "$(good_commit_msg)" --arg s "$HEAD_SHA" --arg d "$HEAD_DATE" '{sha:$s,parents:[{sha:"dddddddddddddddddddddddddddddddddddddddd"}],commit:{message:$m,committer:{date:$d}}}')" >"$d/commits-1.json"
 set_closed "$d" 9@2026-12-07T10:00:00Z 6 5 4 3 2 1
 expect_merged "a PR merged in the same second as the first commit was made needs no line (strictly before)" "$d"
 
 d=$(new_case changelog-head-date-unreadable)
-printf '[%s,%s]\n' "$(jq -cn '{sha:"c000001111111111111111111111111111111111",commit:{message:"x"}}')" "$(jq -cn --arg s "$HEAD_SHA" '{sha:$s,commit:{message:"x"}}')" >"$d/commits-1.json"
+printf '[%s,%s]\n' "$(jq -cn '{sha:"c000001111111111111111111111111111111111",parents:[{sha:"dddddddddddddddddddddddddddddddddddddddd"}],commit:{message:"x"}}')" "$(jq -cn --arg s "$HEAD_SHA" '{sha:$s,parents:[{sha:"dddddddddddddddddddddddddddddddddddddddd"}],commit:{message:"x"}}')" >"$d/commits-1.json"
 expect_refused "a commit with no readable date is refused" "$d" "cannot read the date of the first commit"
 
 # ---------- several reasons at once ----------
@@ -1702,7 +1715,7 @@ expect_refused "STATUS.md that cannot be read refuses" "$d" "cannot read STATUS.
 d=$(new_case status-no-commit-date)
 set_files "$d" STATUS.md
 set_status "$d" 'Last update: 2026-12-07'
-printf '[{"sha":"c000001111111111111111111111111111111111","commit":{"message":"x","committer":{}}}]\n' >"$d/commits-1.json"
+printf '[{"sha":"c000001111111111111111111111111111111111","parents":[{"sha":"dddddddddddddddddddddddddddddddddddddddd"}],"commit":{"message":"x","committer":{}}}]\n' >"$d/commits-1.json"
 expect_refused "STATUS.md is not judged when no commit has a date, and the merge is refused" "$d" "Last update of STATUS.md cannot be checked"
 
 d=$(new_case comments-not-judged)
@@ -1713,6 +1726,269 @@ d=$(new_case status-renamed-away)
 printf '[{"filename":"memory/status.md","previous_filename":"STATUS.md"}]\n' >"$d/files-1.json"
 : >"$d/status-fails"
 expect_refused "a rename of STATUS.md is a change of it (the file is read at the head and is not there)" "$d" "cannot read STATUS.md"
+
+# ---------- F26 (PBI-1.102): a conflict merge that the PR does not state is refused (P-2 § 7 (3)) ----------
+
+MERGE_SHORT='f0000aa'
+MERGE_FULL='f0000aa111111111111111111111111111111111'
+MERGE2_FULL='f0000bb222222222222222222222222222222222'
+
+# conflict_case <name> <path>...: a PR whose second commit is a merge of main that resolved conflicts
+# in the paths, as its message lists them; the description states nothing yet
+conflict_case() {
+  local c
+  c=$(new_case "$1")
+  shift
+  printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+    "$(merge_commit_obj "$MERGE_FULL" "$(conflict_msg "$@")")" >"$c/commits-1.json"
+  echo "$c"
+}
+
+# set_body <dir> <text>: the description of the PR is the good one and then the text
+set_body() {
+  jq --arg b "$GOOD_BODY"$'\n\n'"$2" '.body = $b' "$1/pr.json" >"$1/pr.tmp" && mv "$1/pr.tmp" "$1/pr.json"
+}
+
+d=$(conflict_case conflict-unstated CHANGELOG.md docs/BACKLOG.md)
+expect_refused "a PR with a conflict merge that neither the description nor a comment states is refused" "$d" "resolved conflicts"
+if has "$err" "Process P-2 § 7 (3)" && has "$err" "$MERGE_SHORT" && has "$err" "CHANGELOG.md" && has "$err" "docs/BACKLOG.md"; then
+  ok "the reason names Process P-2 § 7 (3), the merge commit by its short SHA and the files"
+else
+  bad "the reason names Process P-2 § 7 (3), the merge commit by its short SHA and the files" "$err"
+fi
+if [ "$(error_lines)" = 1 ]; then ok "one conflict merge not stated is one reason"; else bad "one conflict merge not stated is one reason (error lines $(error_lines))" "$err"; fi
+
+d=$(conflict_case conflict-in-description CHANGELOG.md docs/BACKLOG.md)
+set_body "$d" 'The merge of main had conflicts in CHANGELOG.md and docs/BACKLOG.md; both sides are kept.'
+expect_merged "a PR whose description states the conflict merge, the word and every file, merges" "$d"
+
+d=$(conflict_case conflict-in-author-comment CHANGELOG.md)
+set_comments_by "$d" "Merged main: one conflict, in CHANGELOG.md. Session $LINK, session ID $DEFAULT_SID." '2026-12-07T10:20:00Z' author-a
+expect_merged "a PR whose author's comment states the conflict merge merges" "$d"
+
+d=$(conflict_case conflict-other-account CHANGELOG.md)
+set_comments_by "$d" 'The merge had a conflict in CHANGELOG.md.' '2026-12-07T10:20:00Z' someone-else
+expect_refused "a comment of another account does not state the conflict merge" "$d" "resolved conflicts"
+
+d=$(conflict_case conflict-case-insensitive CHANGELOG.md)
+set_body "$d" 'The merge of main hit CONFLICTS in CHANGELOG.md.'
+expect_merged "the word is found in any letter case and inside a longer word" "$d"
+
+d=$(conflict_case conflict-missing-file CHANGELOG.md docs/BACKLOG.md)
+set_body "$d" 'The merge of main had a conflict in CHANGELOG.md.'
+expect_refused "a text with the word that misses a listed file is refused" "$d" "docs/BACKLOG.md"
+if has "$err" "Process P-2 § 7 (3)" && has "$err" "$MERGE_SHORT"; then ok "the reason names Process P-2 § 7 (3) and the merge commit"; else bad "the reason names Process P-2 § 7 (3) and the merge commit" "$err"; fi
+if ! has "$err" "CHANGELOG.md"; then ok "the reason does not name the file that the text does name"; else bad "the reason does not name the file that the text does name" "$err"; fi
+
+d=$(conflict_case conflict-no-word CHANGELOG.md)
+set_body "$d" 'The merge of main touched CHANGELOG.md and I fixed it.'
+expect_refused "a text that names the file but not the word is refused" "$d" 'holds the word "conflict"'
+
+d=$(conflict_case conflict-two-texts CHANGELOG.md docs/BACKLOG.md)
+set_body "$d" 'The merge of main had a conflict in CHANGELOG.md.'
+set_comments_by "$d" "Also docs/BACKLOG.md was in conflict. Session $LINK, session ID $DEFAULT_SID." '2026-12-07T10:20:00Z' author-a
+expect_refused "the word and every file must stand in the same text: two texts that share them do not state it" "$d" "no single text"
+
+d=$(conflict_case conflict-word-and-file-apart CHANGELOG.md)
+set_body "$d" 'The merge of main had a conflict.'
+set_comments_by "$d" "The file was CHANGELOG.md. Session $LINK, session ID $DEFAULT_SID." '2026-12-07T10:20:00Z' author-a
+expect_refused "the word in the description and the file in a comment do not state it" "$d" "no single text"
+
+d=$(conflict_case conflict-special-paths 'docs/my notes (v2) [draft].md' 'src/a+b$c.ts' "dir/it's here.txt")
+set_body "$d" 'Conflicts in `docs/my notes (v2) [draft].md`, `src/a+b$c.ts` and `dir/it'"'"'s here.txt`.'
+expect_merged "paths with spaces, brackets, a dollar sign and a quote are found as written" "$d"
+
+d=$(conflict_case conflict-special-paths-missing 'docs/my notes (v2) [draft].md' 'src/a+b$c.ts')
+set_body "$d" 'Conflict in `docs/my notes (v2) [draft].md`.'
+expect_refused "a path with special characters that no text names is refused and named as written" "$d" 'src/a+b$c.ts'
+
+d=$(conflict_case conflict-regex-dot docs/a.b.md)
+set_body "$d" 'The merge had a conflict in docs/aXb.md.'
+expect_refused "a dot in a path is a dot and not any character" "$d" "docs/a.b.md"
+
+d=$(conflict_case conflict-regex-star 'src/*.ts')
+set_body "$d" 'The merge had a conflict in src/main.ts.'
+expect_refused "a star in a path is a star and not a pattern" "$d" 'src/*.ts'
+
+d=$(conflict_case conflict-longer-path-names-nothing CHANGELOG.md)
+set_body "$d" 'The merge had a conflict in docs/CHANGELOG.md.'
+expect_refused "a path inside a longer path does not name the shorter one" "$d" "CHANGELOG.md"
+
+d=$(conflict_case conflict-longer-name docs/BACKLOG.md)
+set_body "$d" 'The merge had a conflict in docs/BACKLOG-DONE.md.'
+expect_refused "a path that is the start of another file's name does not name that file" "$d" "docs/BACKLOG.md"
+
+d=$(conflict_case conflict-extension-continues docs/BACKLOG.md)
+set_body "$d" 'The merge had a conflict in docs/BACKLOG.md.orig.'
+expect_refused "a path followed by a dot and more name is another file" "$d" "docs/BACKLOG.md"
+
+d=$(conflict_case conflict-punctuation CHANGELOG.md docs/BACKLOG.md)
+set_body "$d" 'Conflicts in (CHANGELOG.md), docs/BACKLOG.md. Both sides kept.'
+expect_merged "a path in brackets, and one before a full stop, is named" "$d"
+
+d=$(conflict_case conflict-crlf CHANGELOG.md docs/BACKLOG.md)
+printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(merge_commit_obj "$MERGE_FULL" "$(conflict_msg CHANGELOG.md docs/BACKLOG.md | while IFS= read -r line; do printf '%s\r\n' "$line"; done)")" >"$d/commits-1.json"
+set_body "$d" 'Conflicts in CHANGELOG.md and docs/BACKLOG.md.'
+expect_merged "a message with CR LF line ends whose files the description states merges" "$d"
+
+d=$(conflict_case conflict-crlf-unstated CHANGELOG.md docs/BACKLOG.md)
+printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(merge_commit_obj "$MERGE_FULL" "$(conflict_msg CHANGELOG.md docs/BACKLOG.md | while IFS= read -r line; do printf '%s\r\n' "$line"; done)")" >"$d/commits-1.json"
+expect_refused "a CR LF conflict merge that no text states is refused, not left unjudged" "$d" "resolved conflicts"
+if has "$err" "CHANGELOG.md" && has "$err" "docs/BACKLOG.md" && ! has "$err" $'\r'; then
+  ok "the reason names both files and holds no carriage return (the lines are read without it)"
+else
+  bad "the reason names both files and holds no carriage return (the lines are read without it)" "$(printf '%s' "$err" | od -c | head -20)"
+fi
+
+d=$(conflict_case conflict-later-page CHANGELOG.md)
+page_commits "$d" 1 100 1
+printf '[%s]\n' "$(merge_commit_obj "$MERGE_FULL" "$(conflict_msg CHANGELOG.md)")" >"$d/commits-2.json"
+set_commit_count "$d" 101
+jq -n '[range(0;100) | {name:(if . == 0 then "build" else "job" + tostring end),status:"completed",conclusion:"success"}] | {total_count:101,check_runs:.}' >"$d/checks-1.json"
+jq -n '{total_count:101,check_runs:[{name:"bootstrapper-test",status:"completed",conclusion:"success"},{name:"description",status:"completed",conclusion:"success"}]}' >"$d/checks-2.json"
+expect_refused "a conflict merge on the second page of the commits is found" "$d" "resolved conflicts"
+if has "$err" "$MERGE_SHORT" && has "$err" "Process P-2 § 7 (3)"; then ok "and the reason names it"; else bad "and the reason names it" "$err"; fi
+set_body "$d" 'A conflict in CHANGELOG.md.'
+rm -f "$d/put.args"
+expect_merged "a conflict merge on the second page that the description states merges" "$d"
+
+d=$(conflict_case conflict-two-one-stated CHANGELOG.md)
+printf '[%s,%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(merge_commit_obj "$MERGE_FULL" "$(conflict_msg CHANGELOG.md)")" \
+  "$(merge_commit_obj "$MERGE2_FULL" "$(conflict_msg docs/BACKLOG.md)")" >"$d/commits-1.json"
+set_commit_count "$d" 3
+set_body "$d" 'The first merge of main had a conflict in CHANGELOG.md.'
+expect_refused "two conflict merges, one stated and one not: the unstated one is refused" "$d" "f0000bb"
+if [ "$(error_lines)" = 1 ] && has "$err" "docs/BACKLOG.md" && ! has "$err" "$MERGE_SHORT"; then
+  ok "only the merge that is not stated is named, in one reason"
+else
+  bad "only the merge that is not stated is named, in one reason (error lines $(error_lines))" "$err"
+fi
+
+d=$(conflict_case conflict-two-both-unstated CHANGELOG.md)
+printf '[%s,%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(merge_commit_obj "$MERGE_FULL" "$(conflict_msg CHANGELOG.md)")" \
+  "$(merge_commit_obj "$MERGE2_FULL" "$(conflict_msg docs/BACKLOG.md)")" >"$d/commits-1.json"
+set_commit_count "$d" 3
+run_helper "$d"
+if [ "$rc" = 1 ] && [ "$(error_lines)" = 2 ] && has "$err" "f0000aa" && has "$err" "f0000bb"; then ok "two conflict merges that are not stated are two reasons"; else bad "two conflict merges that are not stated are two reasons (exit $rc, error lines $(error_lines))" "$err"; fi
+
+d=$(conflict_case conflict-two-stated-by-one-text CHANGELOG.md)
+printf '[%s,%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(merge_commit_obj "$MERGE_FULL" "$(conflict_msg CHANGELOG.md)")" \
+  "$(merge_commit_obj "$MERGE2_FULL" "$(conflict_msg CHANGELOG.md docs/BACKLOG.md)")" >"$d/commits-1.json"
+set_commit_count "$d" 3
+set_body "$d" 'Both merges of main had conflicts, in CHANGELOG.md and docs/BACKLOG.md.'
+expect_merged "one text that states both conflict merges is enough" "$d"
+
+d=$(conflict_case conflict-no-list)
+printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(merge_commit_obj "$MERGE_FULL" "$(printf 'Merge origin/main into ci/the-thing\n\nClaude-Session: %s\nSession-ID: %s\n' "$LINK" "$DEFAULT_SID")")" >"$d/commits-1.json"
+expect_merged "a merge commit with no list of conflicts is not judged" "$d"
+
+d=$(conflict_case conflict-list-without-hash)
+printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(merge_commit_obj "$MERGE_FULL" "$(printf 'Merge origin/main into ci/the-thing\n\nClaude-Session: %s\nSession-ID: %s\n\nConflicts:\n\tCHANGELOG.md\n' "$LINK" "$DEFAULT_SID")")" >"$d/commits-1.json"
+expect_merged "a block of conflicts without the comment mark is not judged (the API cannot show a hand-made list)" "$d"
+
+d=$(conflict_case conflict-empty-list)
+printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(merge_commit_obj "$MERGE_FULL" "$(conflict_msg)")" >"$d/commits-1.json"
+expect_merged "a '# Conflicts:' line with no file under it is not judged" "$d"
+
+d=$(conflict_case conflict-list-ends-at-blank-line CHANGELOG.md)
+printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(merge_commit_obj "$MERGE_FULL" "$(
+    conflict_msg CHANGELOG.md
+    printf '\n#\tdocs/BACKLOG.md\n'
+  )")" >"$d/commits-1.json"
+set_body "$d" 'A conflict in CHANGELOG.md.'
+expect_merged "the list ends at the first line that is not '#', a tab and a path" "$d"
+
+d=$(conflict_case conflict-not-a-merge CHANGELOG.md)
+printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(commit_obj c000002222222222222222222222222222222222 "$(conflict_msg CHANGELOG.md)")" >"$d/commits-1.json"
+expect_merged "a commit with one parent is not a merge, whatever its message holds" "$d"
+
+d=$(new_case conflict-no-merge-commit)
+expect_merged "a PR with no merge commit is not affected" "$d"
+
+d=$(conflict_case conflict-three-parents CHANGELOG.md)
+jq -c '.[1].parents += [{sha:"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}]' "$d/commits-1.json" >"$d/commits.tmp" && mv "$d/commits.tmp" "$d/commits-1.json"
+expect_refused "a merge commit with three parents is a merge too" "$d" "resolved conflicts"
+
+d=$(conflict_case conflict-commits-unreadable CHANGELOG.md)
+: >"$d/commits-fails"
+expect_refused "a commit list that cannot be read refuses" "$d" "cannot read the commits"
+if ! has "$err" "resolved conflicts"; then ok "an unreadable commit list gives the read reason and no conflict reason"; else bad "an unreadable commit list gives the read reason and no conflict reason" "$err"; fi
+
+d=$(conflict_case conflict-commits-page-2-unreadable CHANGELOG.md)
+page_commits "$d" 1 99 1
+jq -c --argjson m "$(merge_commit_obj "$MERGE_FULL" "$(conflict_msg CHANGELOG.md)")" '. + [$m]' "$d/commits-1.json" >"$d/commits-1.new" && mv "$d/commits-1.new" "$d/commits-1.json"
+set_commit_count "$d" 101
+: >"$d/commits-fails-2"
+expect_refused "a commit list whose page 2 cannot be read refuses with the read reason" "$d" "cannot read the commits of PR #7 (page 2)"
+if [ "$(jq 'length' "$d/commits-1.json")" = 100 ] && ! has "$err" "resolved conflicts"; then
+  ok "an unstated conflict merge on page 1 is not judged when a later page cannot be read (no second, misleading reason)"
+else
+  bad "an unstated conflict merge on page 1 is not judged when a later page cannot be read (no second, misleading reason)" "$err"
+fi
+
+d=$(conflict_case conflict-comments-unreadable CHANGELOG.md)
+: >"$d/comments-fails"
+expect_refused "comments that cannot be read refuse" "$d" "cannot read the comments"
+if ! has "$err" "resolved conflicts"; then ok "unreadable comments give the read reason and no conflict reason"; else bad "unreadable comments give the read reason and no conflict reason" "$err"; fi
+
+d=$(conflict_case conflict-parents-missing CHANGELOG.md)
+printf '[%s,{"sha":"c000002222222222222222222222222222222222","commit":{"message":"x","committer":{"date":"2026-12-07T12:00:00Z"}}}]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" >"$d/commits-1.json"
+expect_refused "a commit with no list of parents is refused, not taken for an ordinary commit" "$d" "cannot judge the merge commits"
+
+d=$(conflict_case conflict-parents-not-array CHANGELOG.md)
+printf '[%s,{"sha":"c000002222222222222222222222222222222222","parents":"x","commit":{"message":"x","committer":{"date":"2026-12-07T12:00:00Z"}}}]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" >"$d/commits-1.json"
+expect_refused "a commit whose parents are not a list is refused" "$d" "cannot judge the merge commits"
+
+d=$(conflict_case conflict-message-not-string CHANGELOG.md)
+printf '[%s,{"sha":"c000002222222222222222222222222222222222","parents":[{"sha":"a"},{"sha":"b"}],"commit":{"message":5,"committer":{"date":"2026-12-07T12:00:00Z"}}}]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" >"$d/commits-1.json"
+expect_refused "a merge commit whose message is not a string is refused" "$d" "cannot judge the merge commits"
+
+d=$(conflict_case conflict-sha-not-string CHANGELOG.md)
+jq -c '.[1].sha = 5' "$d/commits-1.json" >"$d/commits.tmp" && mv "$d/commits.tmp" "$d/commits-1.json"
+expect_refused "a rule that fails to run on a merge commit refuses, with jq's own words, and never passes" "$d" "cannot judge the merge commits"
+if has "$err" "Cannot index"; then ok "the reason of a rule that failed to run holds the error of jq"; else bad "the reason of a rule that failed to run holds the error of jq" "$err"; fi
+
+d=$(conflict_case conflict-comment-body-not-string CHANGELOG.md)
+printf '[{"body":7,"created_at":"2026-12-07T10:20:00Z","user":{"login":"author-a"},"author_association":"MEMBER"}]\n' >"$d/comments-1.json"
+expect_refused "a comment of the author with a body that is not a string does not state it, and the PR is refused" "$d" "resolved conflicts"
+
+d=$(conflict_case conflict-author-comment-later-page CHANGELOG.md)
+python3 -I - "$d" "$LINK" "$DEFAULT_SID" <<'PYEOF12'
+import json, sys
+d, link, sid = sys.argv[1:4]
+other = {"body": "noise", "created_at": "2026-12-07T10:00:00Z", "user": {"login": "someone"}, "author_association": "MEMBER"}
+json.dump([other] * 100, open(d + "/comments-1.json", "w"))
+json.dump([{"body": "Conflict in CHANGELOG.md. Session %s, session ID %s." % (link, sid), "created_at": "2026-12-07T10:20:00Z", "user": {"login": "author-a"}, "author_association": "MEMBER"}], open(d + "/comments-2.json", "w"))
+PYEOF12
+expect_merged "a comment of the author on the second page of the comments states it" "$d"
+
+d=$(conflict_case conflict-with-gated-files CHANGELOG.md)
+set_files "$d" src/main.ts
+set_comments "$d" "$GOOD_VERDICT" "$AFTER_CI"
+expect_refused "a PR that has a verdict is refused all the same for an unstated conflict merge" "$d" "resolved conflicts"
+
+d=$(edition_case conflict-edition)
+printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(merge_commit_obj "$MERGE_FULL" "$(conflict_msg bootstrap/stubs/rules/RULES.md)")" >"$d/commits-1.json"
+expect_refused "a Rules edition PR is not exempt from the rule: an unstated conflict merge is refused" "$d" "resolved conflicts"
+
+d=$(conflict_case conflict-dry-run CHANGELOG.md)
+expect_refused "--dry-run refuses an unstated conflict merge too" "$d" "resolved conflicts" --dry-run
+
+d=$(conflict_case conflict-with-other-reasons CHANGELOG.md)
+set_pr "$d" open true "$GOOD_TITLE" "$GOOD_BODY"
+run_helper "$d"
+if [ "$rc" = 1 ] && has "$err" "is a draft" && has "$err" "resolved conflicts"; then ok "the conflict reason is given together with the other reasons"; else bad "the conflict reason is given together with the other reasons (exit $rc)" "$err"; fi
 
 # ---------- PBI-1.93 (a): --check, the rules of a merge with no merge ----------
 
@@ -1855,6 +2131,27 @@ expect_check "--check does not refuse a Rules edition PR for a ready_for_review 
 d=$(new_case check-draft-claim-read-fails)
 : >"$d/timeline-fails"
 expect_check "--check refuses when the timeline cannot be read" "$d" 1 failure "cannot read the timeline"
+
+d=$(conflict_case check-conflict-unstated CHANGELOG.md docs/BACKLOG.md)
+expect_check "--check refuses a conflict merge that the PR does not state" "$d" 1 failure "resolved conflicts"
+read -r st sha desc <<<"$out"
+if [[ "$desc" == "1 reason: merge commit $MERGE_SHORT"*"resolved conflicts"* ]]; then ok "the lock description holds the conflict reason"; else bad "the lock description holds the conflict reason" "$out"; fi
+
+d=$(conflict_case check-conflict-stated CHANGELOG.md docs/BACKLOG.md)
+set_body "$d" 'The merge of main had conflicts in CHANGELOG.md and docs/BACKLOG.md.'
+expect_check "--check passes a conflict merge that the description states" "$d" 0 success ""
+
+d=$(conflict_case check-conflict-stated-by-comment CHANGELOG.md)
+set_comments_by "$d" "Conflict in CHANGELOG.md. Session $LINK, session ID $DEFAULT_SID." '2026-12-07T10:20:00Z' author-a
+expect_check "--check passes a conflict merge that a comment of the author states" "$d" 0 success ""
+
+d=$(conflict_case check-conflict-missing-file CHANGELOG.md docs/BACKLOG.md)
+set_body "$d" 'The merge of main had a conflict in CHANGELOG.md.'
+expect_check "--check refuses a text that misses a listed file and names it" "$d" 1 failure "docs/BACKLOG.md"
+
+d=$(conflict_case check-conflict-commits-unreadable CHANGELOG.md)
+: >"$d/commits-fails"
+expect_check "--check refuses when the commits cannot be read" "$d" 1 failure "cannot read the commits"
 
 d=$(new_case check-changelog)
 set_changelog "$d" 1 2 3 4 5

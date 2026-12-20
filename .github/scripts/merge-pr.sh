@@ -72,6 +72,14 @@
 # opened it that names no session link or no session ID (Process P-2 § 4 (5)), and one that
 # changes STATUS.md (by either name of a rename) and leaves at its head no "Last update:
 # YYYY-MM-DD" line or one dated before the day of the PR's first commit (Process P-9 § 6 (4)).
+# It also refuses a PR with a merge commit (two or more parents) whose message lists resolved
+# conflicts, the "# Conflicts:" block that git leaves when a merge stopped on them (lines of "#", a
+# tab and the path), unless one text states it: the description, or a comment of the account that
+# opened the PR, holds the word "conflict" (any letter case) and every path of the list (Process
+# P-2 § 7 (3)). The reason names the merge commit and the files. A merge commit with no such list
+# is not judged, since the API cannot show whether a hand-made merge had conflicts; a PR with no
+# merge commit is not affected; a commit list or comment list that cannot be read, a commit with
+# no list of parents, and a rule that fails to run refuse. A Rules edition PR is judged too.
 # It does not judge a review (Process P-3 has that); it reads what the comment names.
 #
 # A Rules edition PR (RULES.md L § 8: branch chore/rules-edition-<id>, title chore(rules): take
@@ -259,10 +267,12 @@ fi
 if [ "$pr_ok" = 1 ]; then
   commits="$work/commits.jsonl"
   : >"$commits"
+  commits_ok=1 # the conflict merges are judged only on a commit list that was read whole
   page=1
   while :; do
     if ! resp="$(gh api "repos/$repo/pulls/$pr/commits?per_page=100&page=$page" 2>&1)" || ! jq -e 'type == "array"' >/dev/null 2>&1 <<<"$resp"; then
       reasons+=("cannot read the commits of PR #$pr (page $page): $resp") # rule: commits-read
+      commits_ok=0
       break
     fi
     jq -c '.[]' <<<"$resp" >>"$commits"
@@ -270,6 +280,7 @@ if [ "$pr_ok" = 1 ]; then
     page=$((page + 1))
     if [ "$page" -gt 50 ]; then
       reasons+=("the commits endpoint went on for 50 pages of commits; stopped reading") # rule: commits-cap
+      commits_ok=0
       break
     fi
   done
@@ -592,6 +603,57 @@ if [ "$pr_ok" = 1 ]; then
       [ "$bare" = 0 ] || reasons+=("$bare comment(s) of the account $author on PR #$pr hold no session link or no session ID in UUID form (Process P-2 § 4 (5))") # rule: comment-session
     fi
   fi
+  # A merge of main that resolved conflicts is stated on the PR (Process P-2 § 7 (3), PBI-1.102): a
+  # merge commit of the PR (two or more parents) whose message holds the "# Conflicts:" block that
+  # git leaves when a merge stopped on conflicts (the lines "#", a tab and the path, after it, up to
+  # the first line that is not one) needs a text of the PR that holds the word "conflict" (any
+  # letter case) and every path of the list: the description, or a comment of the account that
+  # opened the PR, one text for the word and all the paths. A path is named when it stands between
+  # characters that cannot belong to a path (the rule of tools/claim-check/check.py in the product
+  # office), so docs/BACKLOG.md names neither BACKLOG.md nor docs/BACKLOG-DONE.md. A merge commit
+  # with no such list is not judged: the API cannot show whether a hand-made merge had conflicts.
+  # It is judged only on a commit list and a comment list that were read whole; a commit with no list
+  # of parents or no message that is a string refuses, and so does a jq failure, so that an empty
+  # result never comes from an error. A Rules edition PR is judged too: this is no claim rule.
+  if [ "$cmts_ok" = 1 ] && [ -n "$author" ] && [ "${commits_ok:-0}" = 1 ]; then
+    conflict_shape='all(.[]; ((.parents | type) == "array") and ((.commit.message | type) == "string"))'
+    # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
+    conflict_prog='
+      def named($t; $p):
+        $t | test("(?<![\\w./-])" + ($p | gsub("(?<c>[!-/:-@\\[-`{-~])"; "\\" + .c)) + "(?![\\w/-]|\\.[\\w-])");
+      def listed:
+        (.commit.message | split("\n") | map(rtrimstr("\r"))) as $l
+        | ($l | index("# Conflicts:")) as $i
+        | if $i == null then []
+          else $l[$i + 1:] as $rest
+            | (($rest | map(startswith("#\t")) | index(false)) // ($rest | length)) as $n
+            | $rest[:$n] | map(.[2:]) | map(select(length > 0))
+          end;
+      ([$body] + [$cm[] | select((.user.login? // "") == $a) | .body | strings]) as $texts
+      | .[]
+      | select((.parents | length) >= 2)
+      | {sha: .sha[0:7], paths: listed}
+      | select((.paths | length) > 0)
+      | . as $m
+      | ($texts | map(select((ascii_downcase | contains("conflict")) and (. as $t | $m.paths | all(. as $p | named($t; $p)))))) as $stated
+      | select(($stated | length) == 0)
+      | ($m.paths | map(select(. as $p | ($texts | any(named(.; $p))) | not))) as $unnamed
+      | "merge commit \($m.sha) of PR #\($pr) resolved conflicts and the PR does not state it: "
+        + (if ($unnamed | length) > 0
+           then "no text of its description or of the comments of \($a) names \($unnamed | join(", ")); it must say so, with the word \"conflict\" and every file, in one text (Process P-2 § 7 (3))"
+           else "no single text of its description or of the comments of \($a) holds the word \"conflict\" and all of: \($m.paths | join(", ")) (Process P-2 § 7 (3))"
+           end)'
+    if ! jq -s -e "$conflict_shape" "$commits" >/dev/null 2>&1; then
+      reasons+=("cannot judge the merge commits of PR #$pr: a commit has no list of parents or no message that is a string") # rule: conflict-merge-judge
+    elif ! conflict_out="$(jq -s -r --arg body "$body" --arg a "$author" --arg pr "$pr" --slurpfile cm "$cmts" "$conflict_prog" "$commits" 2>&1)"; then
+      reasons+=("cannot judge the merge commits of PR #$pr: $conflict_out") # rule: conflict-merge-judge
+    else
+      while IFS= read -r conflict_line; do
+        [ -z "$conflict_line" ] || reasons+=("$conflict_line") # rule: conflict-merge-stated
+      done <<<"$conflict_out"
+    fi
+  fi
+
   # A Crog review: comment counts only when GitHub says its author is the owner, a member or a
   # collaborator of the repository (PBI-1.96); a stranger's comment, or one with no association,
   # is neither a verdict nor a reason to refuse. Everything below that reads a verdict uses this.

@@ -121,11 +121,38 @@ git -C "$w" commit -q -m 'branch c'
 advance_main "$w" c.txt 'main side'
 run_script "$w" --session-link "$LINK"
 if [ "$rc" = 3 ] && [ -e "$w/.git/MERGE_HEAD" ] && has "$err" "git commit --no-edit"; then ok "a conflict stops the merge open and exits 3"; else bad "a conflict stops the merge open and exits 3 (exit $rc)" "$err"; fi
+if has "$err" "error: the PR must state the conflict and name the files (Process P-2 § 7 (3)): c.txt"; then ok "a conflict gives a line that says the PR must state it and names the file"; else bad "a conflict gives a line that says the PR must state it and names the file" "$err"; fi
+if [ "$(printf '%s\n' "$err" | grep -c '^error:')" = 2 ]; then ok "the line comes with the line that says to resolve, two error lines in all"; else bad "the line comes with the line that says to resolve, two error lines in all" "$err"; fi
 printf 'both\n' >"$w/c.txt"
 git -C "$w" add c.txt
 git -C "$w" commit -q --no-edit
 msg=$(git -C "$w" log -1 --format=%B)
 if has "$msg" "Claude-Session: $LINK" && has "$msg" "Session-ID: $SID"; then ok "the merge commit made after the conflicts were resolved carries both trailers"; else bad "the merge commit made after the conflicts were resolved carries both trailers" "$msg"; fi
+if has "$msg" "# Conflicts:" && has "$msg" "$(printf '#\tc.txt')"; then ok "the merge commit holds the list of the files that were resolved, which the merge script reads"; else bad "the merge commit holds the list of the files that were resolved, which the merge script reads" "$msg"; fi
+
+# several files, one with a space, and a file that merges cleanly: only the files in conflict are named
+new_repo conflict-several
+printf 'branch side\n' >"$w/c.txt"
+printf 'branch side\n' >"$w/d.txt"
+printf 'branch side\n' >"$w/my file.txt"
+git -C "$w" add c.txt d.txt "my file.txt"
+git -C "$w" commit -q -m 'branch files'
+advance_main "$w" c.txt 'main side'
+advance_main "$w" d.txt 'main side'
+advance_main "$w" 'my file.txt' 'main side'
+advance_main "$w" clean.txt 'main only'
+run_script "$w" --session-link "$LINK"
+if [ "$rc" = 3 ] && has "$err" "name the files (Process P-2 § 7 (3)): c.txt, d.txt, my file.txt"; then ok "every file in conflict is named in the line, one with a space as written"; else bad "every file in conflict is named in the line, one with a space as written (exit $rc)" "$err"; fi
+if ! has "$err" "clean.txt"; then ok "a file that merged cleanly is not named"; else bad "a file that merged cleanly is not named" "$err"; fi
+
+# a path with characters that git quotes in its listing is named as written
+new_repo conflict-quoted
+printf 'branch side\n' >"$w/é \"q\".txt"
+git -C "$w" add .
+git -C "$w" commit -q -m 'branch file'
+advance_main "$w" 'é "q".txt' 'main side'
+run_script "$w" --session-link "$LINK"
+if [ "$rc" = 3 ] && has "$err" 'name the files (Process P-2 § 7 (3)): é "q".txt'; then ok "a path that git would quote (non-ASCII, a double quote) is named as written"; else bad "a path that git would quote (non-ASCII, a double quote) is named as written (exit $rc)" "$err"; fi
 
 new_repo merge-open
 printf 'branch side\n' >"$w/c.txt"

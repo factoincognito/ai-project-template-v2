@@ -16,7 +16,11 @@
 # the push is the session's own plain `git push`. When the branch has nothing to take from the
 # base it makes no commit. When the merge conflicts it stops with the merge open; the message is
 # kept in the merge, so that the session resolves the conflicts (P-2 § 7 (3)), runs
-# `git commit --no-edit` and the trailers are there.
+# `git commit --no-edit` and the trailers are there. Git adds a "# Conflicts:" block to that
+# message, and the merge script refuses a PR with such a merge commit unless its description or a
+# comment of its author states it (the word "conflict" and every file listed, in one text); so on
+# a stop it prints a second `error:` line that names the files in conflict, for the session to
+# state on the PR.
 #
 # It refuses, with an `error:` line, when: the session link or ID is missing or malformed; the
 # current branch is the base or HEAD is detached; the working tree has a change to a tracked
@@ -112,6 +116,14 @@ fi
 
 if [ -e "$git_dir/MERGE_HEAD" ]; then
   echo "error: the merge stopped on conflicts: resolve them (Process P-2 § 7 (3)), git add the files and run: git commit --no-edit" >&2
+  # The files in conflict, as written (-z: git does not quote a path), joined by ", ". The merge
+  # script refuses the PR until its description or a comment of its author says "conflict" and names
+  # each of them (the list is in the message of the merge commit, which git keeps).
+  conflicted=""
+  while IFS= read -r -d '' path; do
+    conflicted="${conflicted:+$conflicted, }$path"
+  done < <(git diff --name-only -z --diff-filter=U)
+  echo "error: the PR must state the conflict and name the files (Process P-2 § 7 (3)): ${conflicted:-none listed by git diff --diff-filter=U}" >&2
   exit 3
 fi
 echo "error: git merge failed" >&2
