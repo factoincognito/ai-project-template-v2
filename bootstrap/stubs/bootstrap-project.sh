@@ -2544,9 +2544,13 @@ dotnet_sdk_accepted() {
   case "$patch" in "" | *[!0-9]*) return 2 ;; esac
   # The major and the minor are compared as text: 10.00.100 is not 10.0.100.
   [ "$major" = "$DOTNET_SDK_MAJOR" ] && [ "$minor" = "$DOTNET_SDK_MINOR" ] || return 1
+  # Leading zeros are not part of the number (0000000099 is 99), so they
+  # are dropped before the length is counted; a patch of only zeros is 0.
+  patch="${patch#"${patch%%[!0]*}"}"
+  [ -n "$patch" ] || patch=0
   # `[` compares whole numbers up to 9223372036854775807; the cut at nine
   # digits is a safety margin well below that, not the limit of `[`. A
-  # patch of ten characters or more is accepted without the test.
+  # patch of ten digits or more is accepted without the test.
   [ "${#patch}" -le 9 ] || return 0
   [ "$patch" -ge "$DOTNET_SDK_MIN_PATCH" ]
 }
