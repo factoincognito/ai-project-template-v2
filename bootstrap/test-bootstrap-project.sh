@@ -17635,10 +17635,11 @@ test_the_dotnet_check_accepts_an_sdk_of_10_0_with_a_patch_of_100_or_higher_and_n
   # check says so without a word on stderr (the number test of `[` does
   # not take numbers that large: "integer expression expected").
   d="$(tmpdir)"
-  sdk_verdicts "$SCRIPT" "$d" 10.0.99999999999999999999 10.0.1234567890 >"$d/got" 2>"$d/err"
+  # Leading zeros are not part of the number: 0000000100 is 100.
+  sdk_verdicts "$SCRIPT" "$d" 10.0.99999999999999999999 10.0.1234567890 10.0.0000000100 10.0.0000001000 >"$d/got" 2>"$d/err"
   line="$(grep -v ' yes$' "$d/got" || true)"
   [ -z "$line" ] || die "not accepted: $line"
-  [ "$(wc -l <"$d/got" | tr -d ' ')" -eq 2 ] || die "a version was not judged (test is stale)"
+  [ "$(wc -l <"$d/got" | tr -d ' ')" -eq 4 ] || die "a version was not judged (test is stale)"
   [ ! -s "$d/err" ] || {
     cat "$d/err" >&2
     die "a patch of 10 digits or more printed on stderr"
@@ -17647,10 +17648,11 @@ test_the_dotnet_check_accepts_an_sdk_of_10_0_with_a_patch_of_100_or_higher_and_n
   # a pre-release of an older patch, and what is not a version.
   d="$(tmpdir)"
   sdk_verdicts "$SCRIPT" "$d" 10.0.99 10.0.50 10.0.1 10.0.0 10.0.50-rc.1.25451.107 10.1.100 10.1.0 11.0.100 \
-    11.0.0 9.0.300 9.0.100 8.0.404 100.0.100 1.0.100 10.0 10.0.x 10.0.100x 10.00.100 abc >"$d/got"
+    11.0.0 9.0.300 9.0.100 8.0.404 100.0.100 1.0.100 10.0 10.0.x 10.0.100x 10.00.100 abc \
+    10.0.0000000099 10.0.0000000000 >"$d/got"
   line="$(grep -v ' no$' "$d/got" || true)"
   [ -z "$line" ] || die "accepted: $line"
-  [ "$(wc -l <"$d/got" | tr -d ' ')" -eq 19 ] || die "a version was not judged (test is stale)"
+  [ "$(wc -l <"$d/got" | tr -d ' ')" -eq 21 ] || die "a version was not judged (test is stale)"
 }
 
 test_the_dotnet_check_reads_dotnets_output_as_it_comes_and_fails_as_a_missing_dotnet() {
