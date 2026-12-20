@@ -1499,6 +1499,80 @@ d=$(edition_case edition-timeline-unreadable)
 : >"$d/timeline-fails"
 expect_refused "an edition PR whose timeline cannot be read is refused" "$d" "cannot read the timeline"
 
+# ---------- F24 (PBI-1.100): a PR that was a draft is refused (P-2 § 4 (2)) ----------
+
+d=$(new_case draft-claim)
+set_timeline "$d" 1 renamed "[claim] $GOOD_TITLE" "$GOOD_TITLE" ready_for_review "" ""
+expect_refused "a PR whose timeline has a ready_for_review event is refused: it was opened as a draft" "$d" "opened as a draft"
+if has "$err" "Process P-2 § 4 (2)"; then ok "the reason names Process P-2 § 4 (2)"; else bad "the reason names Process P-2 § 4 (2)" "$err"; fi
+
+d=$(new_case draft-claim-converted)
+set_timeline "$d" 1 renamed "[claim] $GOOD_TITLE" "$GOOD_TITLE" convert_to_draft "" "" ready_for_review "" ""
+expect_refused "a PR converted to draft and back is refused too (every PR is a claim)" "$d" "opened as a draft"
+
+d=$(new_case draft-claim-convert-only)
+set_timeline "$d" 1 renamed "[claim] $GOOD_TITLE" "$GOOD_TITLE" convert_to_draft "" ""
+expect_merged "a convert_to_draft event alone is not a ready_for_review event" "$d"
+
+d=$(new_case draft-claim-other-events)
+set_timeline "$d" 1 renamed "[claim] $GOOD_TITLE" "$GOOD_TITLE" committed "" "" labeled "" "" review_requested "" "" reviewed "" "" commented "" ""
+expect_merged "a PR whose timeline has events of other kinds merges" "$d"
+
+d=$(new_case draft-claim-lookalike)
+printf '%s\n' '[{"event":"renamed","rename":{"from":"[claim] feat(calc): add the thing","to":"feat(calc): add the thing"}},{"event":"commented","ready_for_review":true,"body":"ready_for_review","state":"ready_for_review"},{"event":"labeled","label":{"name":"ready_for_review"}}]' >"$d/timeline-1.json"
+expect_merged "an event of another kind that carries a field or text named like the event does not count" "$d"
+
+d=$(new_case draft-claim-first-page)
+python3 -I - "$d" <<'PYEOF8'
+import json, sys
+d = sys.argv[1]
+json.dump([{"event": "ready_for_review"}] + [{"event": "commented"} for _ in range(99)], open(d + "/timeline-1.json", "w"))
+json.dump([{"event": "renamed", "rename": {"from": "[claim] feat(calc): add the thing", "to": "feat(calc): add the thing"}}], open(d + "/timeline-2.json", "w"))
+PYEOF8
+expect_refused "a ready_for_review event on the first of two pages counts" "$d" "opened as a draft"
+
+d=$(new_case draft-claim-second-page)
+python3 -I - "$d" <<'PYEOF9'
+import json, sys
+d = sys.argv[1]
+json.dump([{"event": "renamed", "rename": {"from": "[claim] feat(calc): add the thing", "to": "feat(calc): add the thing"}}] + [{"event": "commented"} for _ in range(99)], open(d + "/timeline-1.json", "w"))
+json.dump([{"event": "ready_for_review"}], open(d + "/timeline-2.json", "w"))
+PYEOF9
+expect_refused "a ready_for_review event on the second page of the timeline is found" "$d" "opened as a draft"
+
+d=$(new_case draft-claim-clean-pages)
+python3 -I - "$d" <<'PYEOF10'
+import json, sys
+d = sys.argv[1]
+json.dump([{"event": "renamed", "rename": {"from": "[claim] feat(calc): add the thing", "to": "feat(calc): add the thing"}}] + [{"event": "commented"} for _ in range(99)], open(d + "/timeline-1.json", "w"))
+json.dump([{"event": "commented"}], open(d + "/timeline-2.json", "w"))
+PYEOF10
+expect_merged "two pages of the timeline with no ready_for_review event merge" "$d"
+
+d=$(new_case draft-claim-read-fails)
+: >"$d/timeline-fails"
+expect_refused "a timeline that cannot be read refuses; the PR is not judged a draft claim on a read that failed" "$d" "cannot read the timeline"
+if ! has "$err" "opened as a draft"; then ok "an unreadable timeline gives the read reason and no draft reason"; else bad "an unreadable timeline gives the read reason and no draft reason" "$err"; fi
+
+d=$(new_case draft-claim-bad-second-page)
+python3 -I - "$d" <<'PYEOF11'
+import json, sys
+d = sys.argv[1]
+json.dump([{"event": "renamed", "rename": {"from": "[claim] feat(calc): add the thing", "to": "feat(calc): add the thing"}}, {"event": "ready_for_review"}] + [{"event": "commented"} for _ in range(98)], open(d + "/timeline-1.json", "w"))
+json.dump([1], open(d + "/timeline-2.json", "w"))
+PYEOF11
+expect_refused "a ready_for_review event is reported although a later page cannot be read" "$d" "opened as a draft"
+if has "$err" "cannot read the rename events"; then ok "and the unreadable page is reported with it"; else bad "and the unreadable page is reported with it" "$err"; fi
+
+d=$(new_case draft-claim-and-not-claimed)
+set_timeline "$d" 1 ready_for_review "" ""
+run_helper "$d"
+if [ "$rc" = 1 ] && has "$err" "opened as a draft" && has "$err" "never started with [claim]"; then ok "the draft reason and the claim-title reason are given together"; else bad "the draft reason and the claim-title reason are given together (exit $rc)" "$err"; fi
+
+d=$(edition_case draft-claim-edition)
+set_timeline "$d" 1 ready_for_review "" ""
+expect_merged "a Rules edition PR with a ready_for_review event is not refused for it (it is no claim)" "$d"
+
 # ---------- PBI-1.92 (b): every verdict holds a threat model (P-3 § 3 (1)) ----------
 
 d=$(new_case gate-earlier-no-threat)
@@ -1763,6 +1837,24 @@ expect_check "--check refuses a PR whose title never started with [claim]" "$d" 
 d=$(new_case check-force-push)
 set_timeline "$d" 1 renamed "[claim] $GOOD_TITLE" "$GOOD_TITLE" head_ref_force_pushed "" ""
 expect_check "--check refuses a force-pushed head" "$d" 1 failure "force-pushed"
+
+d=$(new_case check-draft-claim)
+set_timeline "$d" 1 renamed "[claim] $GOOD_TITLE" "$GOOD_TITLE" ready_for_review "" ""
+expect_check "--check refuses a PR that was opened as a draft (a ready_for_review event)" "$d" 1 failure "opened as a draft"
+read -r st sha desc <<<"$out"
+if [[ "$desc" == "1 reason: "*"opened as a draft"* ]]; then ok "the lock description holds the draft reason"; else bad "the lock description holds the draft reason" "$out"; fi
+
+d=$(new_case check-draft-claim-convert-only)
+set_timeline "$d" 1 renamed "[claim] $GOOD_TITLE" "$GOOD_TITLE" convert_to_draft "" ""
+expect_check "--check passes a PR with a convert_to_draft event and no ready_for_review event" "$d" 0 success ""
+
+d=$(edition_case check-draft-claim-edition)
+set_timeline "$d" 1 ready_for_review "" ""
+expect_check "--check does not refuse a Rules edition PR for a ready_for_review event" "$d" 0 success ""
+
+d=$(new_case check-draft-claim-read-fails)
+: >"$d/timeline-fails"
+expect_check "--check refuses when the timeline cannot be read" "$d" 1 failure "cannot read the timeline"
 
 d=$(new_case check-changelog)
 set_changelog "$d" 1 2 3 4 5
