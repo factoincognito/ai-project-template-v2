@@ -134,14 +134,6 @@ get a working project in any supported language.
 
   **Rules that apply.** A release-process change: the workflow is code (test-first, reviewed by Crog), the process change needs Adam's intent approval, and CLAUDE.md, `docs/DEV_INFRASTRUCTURE.md` and the release decision rows are updated with it.
 
-- **[LATER] PBI-1.78** (Claude, 2026-11-30, from the reviews of #544, #545 and #548; not yet specced, reviewed or intent-approved; no decision of Adam's needed) — Three loose ends the reviews of the PBI-1.37, PBI-1.61/1.76 and PBI-1.54 PRs left, none a correctness gap against those specs, the first a small bug.
-
-  1. **A patch with leading zeros is accepted** (#545): `dotnet_sdk_accepted` in `bootstrap/stubs/bootstrap-project.sh` returns 0 for a patch of ten characters or more without comparing it, so `10.0.0000000099` is accepted though the patch is 99, below `DOTNET_SDK_MIN_PATCH`. `dotnet --list-sdks` does not print such a version; it is a defect of the function only. Strip leading zeros before the length test, with the test first (`test_bootstrap_project`'s dotnet rows).
-  2. **`sha256_ok ... || die` in `cmd_install` of `bootstrap/coverage.sh` is not pinned by a test** (#548): with the `die` removed every install test stays green. A refused download must stop `install` before the gems are installed.
-  3. **`hasher()` of `bootstrap/bash32.sh`: its `shasum` branch is untested** (#544): the tests put fake hashers first on `PATH`, so `sha256sum` is always the one in use; a test needs a `PATH` without the real `sha256sum`. Also from #544: `test_workflow_shard_counts_keep_every_legs_slowest_shard_short` takes a leg's shard count from its first matrix line, and the test that checks the `of:` values names the three legs; a new leg with inconsistent values would pass.
-
-  **Done when.** Each of the three is fixed, test first (`RULES.md` § 30), or closed with a reason.
-
 - **[LATER] PBI-1.77** (Adam, 2026-11-23 23:41, in chat, "lets ignore it for now. make a later pbi for it", after Clead's recommendation of 23:38; not yet specced, reviewed or intent-approved; Adam's decision needed on what the script offers) — A private project on a plan that cannot protect it: offer the ways on as one choice at the terminal, in the run that meets GitHub's refusal.
 
   **Facts (read in `bootstrap/stubs/bootstrap-project.sh` at `c0880fc`, 2026-11-23; the script was not run for this entry).**
@@ -153,7 +145,6 @@ get a working project in any supported language.
   **Proposal (Clead's; Adam has not decided it).** Replace the yes/no with a choice of the three ways at a terminal, acted on in the same run: (a) carry on unprotected, which writes the decision into the project's `memory/decisions.md` as `--allow-unprotected` does today; (b) make the project public, still behind its own typed `yes` that `--yes` does not cover; (c) stop to upgrade the plan. The closing command matches the choice. `--non-interactive` keeps today's behaviour.
 
   **Done when.** Adam has decided what the script offers; a specification is approved; the change is made test-first (`RULES.md` § 30, L § 5) with a test for each choice.
-
 
 - **[LATER] PBI-1.24** (Adam, 2026-10-29, from a product office session on PO-62; the WHAT is Adam's, the HOW is Clead's; not yet specced, reviewed or intent-approved) — A setup option for whether a project includes Claude support.
 
@@ -234,16 +225,6 @@ get a working project in any supported language.
   - Not checked: how much of Adam's plan usage a scheduled task's session draws; measured on the first runs and reported.
 
   **Rules that apply.** The procedure is a process document: reviewed by Crog. Any script, workflow or test is code: test first, reviewed by the role that did not write it. The scheduled task's prompt follows the product office's rules for scheduled tasks (it runs without asking for approval; its setting is reported).
-
-- **[LATER] PBI-1.35** (Adam, 2026-10-30, from a product office session: "as per your recommendation"; the WHAT is Adam's, the HOW is Clead's; not yet specced or reviewed) — Keep the clean-session checklist, drop the `..wrap` ritual and the PIN workflow.
-
-  **Why (2026-10-30).** Adam has not used `..wrap` in a long time. Decisions are now written to the repo through a PR when they are made, the stop hook flags uncommitted and unpushed work after each turn, and the weekly loose-ends sweep catches what is left across the repos; `..wrap` rarely finds anything those missed. Pins live only in a chat and are not used.
-
-  **The WHAT (Adam, 2026-10-30, Clead's recommendation).** The seven conditions of "Clean session end state" stay. A session checks them itself whenever it reports work as done, or when Adam says he is stopping, in any words; no stop word is needed. `..wrap` and the PIN workflow come out of `CLAUDE.md`, in the template and so in every new project.
-
-  **For the spec.** Where `CLAUDE.md` names `..wrap` or pins (the "Session end" section, the graduation rule, the PIN workflow, condition 7) and any other file that does (search the repo, `bootstrap/stubs/` included); whether projects already bootstrapped get the change (not in scope unless Adam says so); the product office's own `CLAUDE.md` and memory notes that mention `..wrap`, through the product office.
-
-  **Rules that apply.** A process change to `CLAUDE.md`: reviewed by Crog. Any check or test that pins the text is code: test first.
 
 - **[LATER] PBI-1.40** (Clead, 2026-11-06, from the non-blocking notes of the Clead reviews of #363, #364, #366 and #367 and the author's runs; the HOW is Clead's; not yet built) — Follow-ups to PBI-1.38.
 
@@ -398,13 +379,22 @@ third-layer reviewer for complex src PRs.
 Committed follow-up work, not raw ideas — tracked here rather than left
 to fall out of a chat session.
 
-- **[NEXT] PBI-1.97** (follow-up of PBI-1.95, observations of the Crog review of #585; Clead, 2026-12-18) — Two small gaps in `merge-pr.sh` and its tests, each its own PR if one is built (`RULES.md` § 27). (i) The loop that reads the check runs stops silently at an element of `check_runs` that is not an object, and later runs are dropped without a reason; the API does not return one today. (ii) No `--check` case runs a completed check run with a null conclusion, which refuses with "no conclusion". Not blocking (c). Test first.
-
 ---
 
 ## Moved from the product office (2026-11-08)
 
 Template work that the product office's backlog held until the product owner decided, on 2026-11-08, that a project's work lives in its own backlog. Each entry names the product office entry it came from, which now points here.
+
+- **[LATER] PBI-1.99** (Claude, 2026-12-20, slips of the unattended batch of PBI-1.78 and PBI-1.97; not yet specced, reviewed or intent-approved; no decision of Adam's needed for the record, the measure needs a design) — Two claims of the session's own in PR descriptions proved wrong (Process P-8 § 7).
+
+  1. **#600:** the coverage row said the test asserts that the comparison does not fail on an empty patch; it asserts only the verdict (a failing comparison also gives "no"). Found by the Crog review. Corrected in the description.
+  2. **#601:** the description said CI runs `bootstrap/test.sh` on the Windows and bash 3.2 legs; it runs once, on ubuntu (`scripts-test`); the legs run `bootstrap/test-bootstrap-project.sh`. Found by the Crog review. Corrected in the description. One more: the names of the four element cases of #603 said more than they assert (found by the review, fixed in a second head).
+
+  **Cause (inferred).** The sentences were written from the author's picture of the suite and the workflow, not read back from the test or the workflow file before the description was posted; each coverage row was written from what the test was meant to do.
+
+  **Measure.** Not made. A promise to take more care is none (P-8 § 7 (2) (c)). Candidates to design: a step of the PR description check that lists, for each "CI runs X on Y" sentence of the description, the workflow lines it rests on (no check can read the sentence, so this is a template line of "How tested" that asks for the job name and workflow line); and, for each coverage row, the quoted assertion line of the test instead of a paraphrase. Needs a spec and Adam's view on whether the template's description check may grow.
+
+  **Done when.** A measure that works without a session remembering is on `main`, or the entry is closed with a reason.
 
 - **[LATER] PBI-1.56** (Adam, 2026-10-01; moved 2026-11-08 from the product office's PO-12) — Renew the bootstrapper's publish token `fi-bootstrap-publish` before it expires on 2027-10-02.
   Create a new token with the same permissions (Contents and Workflows, read and write, only `factoincognito/ai-project-bootstrap`), update the `BOOTSTRAP_PUSH_TOKEN` secret in this repository, and delete the old token. Adam does all three; a session cannot. A calendar reminder goes in around 2027-09-18. The setup this token belongs to is described under PBI-1.10.
