@@ -81,7 +81,7 @@ case "$path" in
     if [ -f "$d/status-fails" ]; then echo '{"message":"Not Found"}'; exit 1; fi
     cat "$d/status-contents.json" ;;
   repos/*/*/pulls/*/commits)
-    if [ -f "$d/commits-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
+    if [ -f "$d/commits-fails" ] || [ -f "$d/commits-fails-$page" ]; then echo '{"message":"Server Error"}'; exit 1; fi
     if [ -f "$d/commits-$page.json" ]; then cat "$d/commits-$page.json"; else echo '[]'; fi ;;
   repos/*/*/pulls/*/files)
     if [ -f "$d/files-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
@@ -1830,7 +1830,17 @@ d=$(conflict_case conflict-crlf CHANGELOG.md docs/BACKLOG.md)
 printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
   "$(merge_commit_obj "$MERGE_FULL" "$(conflict_msg CHANGELOG.md docs/BACKLOG.md | while IFS= read -r line; do printf '%s\r\n' "$line"; done)")" >"$d/commits-1.json"
 set_body "$d" 'Conflicts in CHANGELOG.md and docs/BACKLOG.md.'
-expect_merged "the lines of a message with CR LF line ends are read without the carriage return" "$d"
+expect_merged "a message with CR LF line ends whose files the description states merges" "$d"
+
+d=$(conflict_case conflict-crlf-unstated CHANGELOG.md docs/BACKLOG.md)
+printf '[%s,%s]\n' "$(commit_obj c000001111111111111111111111111111111111 "$(good_commit_msg)")" \
+  "$(merge_commit_obj "$MERGE_FULL" "$(conflict_msg CHANGELOG.md docs/BACKLOG.md | while IFS= read -r line; do printf '%s\r\n' "$line"; done)")" >"$d/commits-1.json"
+expect_refused "a CR LF conflict merge that no text states is refused, not left unjudged" "$d" "resolved conflicts"
+if has "$err" "CHANGELOG.md" && has "$err" "docs/BACKLOG.md" && ! has "$err" $'\r'; then
+  ok "the reason names both files and holds no carriage return (the lines are read without it)"
+else
+  bad "the reason names both files and holds no carriage return (the lines are read without it)" "$(printf '%s' "$err" | od -c | head -20)"
+fi
 
 d=$(conflict_case conflict-later-page CHANGELOG.md)
 page_commits "$d" 1 100 1
@@ -1913,6 +1923,18 @@ d=$(conflict_case conflict-commits-unreadable CHANGELOG.md)
 : >"$d/commits-fails"
 expect_refused "a commit list that cannot be read refuses" "$d" "cannot read the commits"
 if ! has "$err" "resolved conflicts"; then ok "an unreadable commit list gives the read reason and no conflict reason"; else bad "an unreadable commit list gives the read reason and no conflict reason" "$err"; fi
+
+d=$(conflict_case conflict-commits-page-2-unreadable CHANGELOG.md)
+page_commits "$d" 1 99 1
+jq -c --argjson m "$(merge_commit_obj "$MERGE_FULL" "$(conflict_msg CHANGELOG.md)")" '. + [$m]' "$d/commits-1.json" >"$d/commits-1.new" && mv "$d/commits-1.new" "$d/commits-1.json"
+set_commit_count "$d" 101
+: >"$d/commits-fails-2"
+expect_refused "a commit list whose page 2 cannot be read refuses with the read reason" "$d" "cannot read the commits of PR #7 (page 2)"
+if [ "$(jq 'length' "$d/commits-1.json")" = 100 ] && ! has "$err" "resolved conflicts"; then
+  ok "an unstated conflict merge on page 1 is not judged when a later page cannot be read (no second, misleading reason)"
+else
+  bad "an unstated conflict merge on page 1 is not judged when a later page cannot be read (no second, misleading reason)" "$err"
+fi
 
 d=$(conflict_case conflict-comments-unreadable CHANGELOG.md)
 : >"$d/comments-fails"
