@@ -403,7 +403,9 @@ if [ "$pr_ok" = 1 ] && [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
   : >"$runs"
   page=1
   while :; do
-    if ! resp="$(gh api "repos/$repo/commits/$head/check-runs?per_page=100&page=$page" 2>&1)" || ! jq -e '.check_runs | type == "array"' >/dev/null 2>&1 <<<"$resp"; then
+    # Every element is an object: jq stops at one that is not (`.name` of a string is an error), and
+    # the runs after it would be dropped without a word (PBI-1.97).
+    if ! resp="$(gh api "repos/$repo/commits/$head/check-runs?per_page=100&page=$page" 2>&1)" || ! jq -e '.check_runs | type == "array" and all(.[]; type == "object")' >/dev/null 2>&1 <<<"$resp"; then
       reasons+=("cannot read the check runs of ${head:0:7} (page $page): $resp") # rule: checks-read
       break
     fi

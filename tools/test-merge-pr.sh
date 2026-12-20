@@ -839,6 +839,22 @@ jq -n '[range(0;100) | {name:("job" + tostring),status:"completed",conclusion:"s
 jq -n '{total_count:101,check_runs:[{name:"late-job",status:"completed",conclusion:"failure"}]}' >"$d/checks-2.json"
 expect_refused "a failed check run on page 2 is found" "$d" "late-job"
 
+# PBI-1.97 (i): an element of check_runs that is not an object stopped the read of the page without
+# a word, and the runs after it were dropped; a failed run after it was never seen. The API does
+# not return one today; a response that holds one is unreadable, and the PR is refused.
+n_el=0
+for bad_el in '"oops"' '7' 'null' '[]'; do
+  n_el=$((n_el + 1))
+  d=$(new_case "checks-non-object-$n_el")
+  jq --argjson e "$bad_el" '.check_runs = [.check_runs[0], $e] + .check_runs[1:] + [{name:"late-job",status:"completed",conclusion:"failure"}] | .total_count += 2' "$d/checks-1.json" >"$d/checks.tmp" && mv "$d/checks.tmp" "$d/checks-1.json"
+  expect_refused "a check-runs response with the element $bad_el among the runs is refused as unreadable" "$d" "cannot read the check runs"
+done
+# check_runs that is an object whose values are good runs is not an array: unreadable as well (the
+# array test of the same line; without it the values would be read as the runs).
+d=$(new_case checks-object-not-array)
+jq '.check_runs = (.check_runs | to_entries | map({key: (.key | tostring), value}) | from_entries)' "$d/checks-1.json" >"$d/checks.tmp" && mv "$d/checks.tmp" "$d/checks-1.json"
+expect_refused "a check-runs response whose check_runs is an object of good runs, not an array, is refused as unreadable" "$d" "cannot read the check runs"
+
 d=$(new_case pages-cap)
 page_commits "$d" 1 100 1
 jq -n '[range(0;100) | {name:("job" + tostring),status:"completed",conclusion:"success"}] | {total_count:5000,check_runs:.}' >"$d/checks-1.json"
