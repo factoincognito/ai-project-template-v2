@@ -3570,7 +3570,12 @@ test_workflow_every_os_leg_is_sharded_and_records_what_it_ran() {
   job="$(wf_job "$j")"
   legs="$(wf_legs)"
   [ -n "$legs" ] || die "$j has no matrix legs (- { leg: <leg>, os: <os>, shard: <i>, of: <n> })"
+  # Every leg the workflow has, so a leg added later is held to the same
+  # check (PBI-1.78, #544), and the three the tests rely on are there.
   for os in ubuntu-latest ubuntu-bash32 windows-latest; do
+    printf '%s\n' "$legs" | awk -v os="$os" '$1 == os { f = 1 } END { exit !f }' || die "$os has no leg in the matrix"
+  done
+  for os in $(printf '%s\n' "$legs" | awk '{ print $1 }' | LC_ALL=C sort -u); do
     n="$(printf '%s\n' "$legs" | awk -v os="$os" '$1 == os { print $4 }' | sort -u)"
     [ "$(printf '%s\n' "$n" | grep -c .)" = 1 ] || die "$os: its legs do not agree on one shard count: $n"
     [ "$n" -ge 2 ] || die "$os is not sharded (n = $n)"
