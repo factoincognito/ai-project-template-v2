@@ -4122,6 +4122,26 @@ test_bash32_script_says_which_hasher_failed() {
   [ ! -e "$d/out/bash32/bash" ] || die "a bash was left in the folder"
 }
 
+test_bash32_script_hashes_with_shasum_where_there_is_no_sha256sum() {
+  # PBI-1.78 (#544): hasher and sha256_of, the functions of bash32.sh
+  # itself, take shasum -a 256 where there is no sha256sum (macOS). The
+  # other tests put fake hashers first on PATH, so sha256sum is always the
+  # one in use; here the PATH holds only a fake shasum and a cut, so that
+  # sha256sum cannot be found.
+  local d="$WORK/b32.shasum" fns got
+  [ -f "$BASH32" ] || die "no bootstrap/bash32.sh"
+  fns="$(sed -n '/^hasher() {$/,/^}$/p;/^sha256_of() {$/,/^}$/p' "$BASH32")"
+  [ "$(grep -c '^[a-z0-9_]*() {$' <<<"$fns")" = 2 ] || die "bash32.sh does not have both hasher and sha256_of"
+  mkdir -p "$d/only"
+  # A shasum that logs its arguments and prints "<hash>  <last argument>".
+  printf '%s\n' '#!/bin/sh' 'echo "$*" >"${0%/shasum}/args"' 'for a in "$@"; do f="$a"; done' 'echo "abc123  $f"' >"$d/only/shasum"
+  printf '%s\n' '#!/bin/sh' "exec $(command -v cut) \"\$@\"" >"$d/only/cut"
+  chmod +x "$d/only/shasum" "$d/only/cut"
+  got="$(PATH="$d/only" "$BASH" -c "$fns"$'\n''hasher; sha256_of some/file')" || die "hasher or sha256_of failed with only shasum on PATH"
+  [ "$got" = "shasum"$'\n'"abc123" ] || die "with only shasum, hasher and sha256_of gave '$got', not shasum and abc123"
+  [ "$(cat "$d/only/args")" = "-a 256 some/file" ] || die "shasum was not called as -a 256 <file>: $(cat "$d/only/args")"
+}
+
 test_bash32_script_fails_when_the_built_bash_is_not_3_2() {
   local d="$WORK/b32.v52" out rc err
   [ -f "$BASH32" ] || die "no bootstrap/bash32.sh"
