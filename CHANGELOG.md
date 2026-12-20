@@ -7,12 +7,14 @@ A bootstrapped project records the tag it was built from.
 ## [Unreleased]
 
 ### Added
+- `.github/scripts/merge-pr.sh` refuses a PR that has a merge commit with a "# Conflicts:" list unless its description or a comment of its author says "conflict" and names every listed file (Process P-2 § 7 (3)); `tools/merge-main.sh` prints the conflicted files and that the PR must state them when its merge stops on conflicts (PBI-1.102, #611)
 - `.github/scripts/merge-pr.sh` refuses a PR whose timeline holds a `ready_for_review` event, because a claim PR shall not be opened as a draft (Process P-2 § 4 (2)); a Rules edition PR is exempt as for the other claim rules (PBI-1.100, #610)
 - `.github/scripts/merge-pr.sh --check PR`, which reads a PR as for a merge and merges nothing, and `.github/workflows/lock.yml`, which runs it on the events that change the verdict and sets the commit status `lock` on the head (not a required check of `main` yet), with the wiring test `tools/test-lock-workflow.sh` in the `build` job and the `--check` cases of `tools/test-merge-pr.sh`; the merge script leaves the lock's own check runs out of its rules (PBI-1.93, #579)
 - `tools/merge-main.sh`, which merges main into a branch with the session's trailers on the merge commit, with its tests (`tools/test-merge-main.sh`) wired into the Bootstrapper workflow; `.github/scripts/merge-pr.sh` refuses a PR with a force-pushed head, an earlier verdict without a threat model, a comment of the author's account without session link and ID, or a `STATUS.md` whose "Last update" is before the day of the claim (PBI-1.92, #571)
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- Changelog: the line of #611 added (#613)
 - Changelog: the line of #610 added (#612)
 - Backlog: PBI-1.100 to PBI-1.104 added for the findings F24 to F28 of the incremental audit of 2026-12-20 (a new conditional accept, due 2026-12-28), PBI-1.99 gets its due date, and `STATUS.md` names what lies ahead (#609)
 - Backlog: PBI-1.73 and PBI-1.79 to PBI-1.89, the entries of the audit findings, marked done and moved to `docs/BACKLOG-DONE.md`; the 35 PRs merged after #571 show the corrected practice (#608)
