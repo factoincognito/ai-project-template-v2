@@ -1866,6 +1866,12 @@ runs_case pack-failed "a pack job failed" 1 failure "pack-web (completed, failur
 runs_case pack-cancelled "a pack job cancelled" 1 failure "pack-web (completed, cancelled)" refused $BS pack-web completed cancelled
 # shellcheck disable=SC2086
 runs_case pack-neutral "a pack job neutral" 1 failure "pack-web (completed, neutral)" refused $BS pack-web completed neutral
+# PBI-1.97 (ii): a run that is completed but has a null conclusion is not a success; it is refused,
+# and named as "no conclusion".
+# shellcheck disable=SC2086
+runs_case pack-no-conclusion "a pack job completed with no conclusion" 1 failure "pack-web (completed, no conclusion)" refused $BS pack-web completed ''
+# shellcheck disable=SC2086
+runs_case build-no-conclusion "a required check completed with no conclusion" 1 failure "build (completed, no conclusion)" refused build completed '' bootstrapper-test completed success
 # shellcheck disable=SC2086
 runs_case pack-skipped "a pack job skipped by design" 0 success "" merged $BS pack-web completed skipped
 # shellcheck disable=SC2086
