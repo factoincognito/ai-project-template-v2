@@ -12,6 +12,9 @@ A bootstrapped project records the tag it was built from.
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- Changelog: the lines of #605 and the Rules edition PR #606 added (#607)
+- Rules edition `2026-12-20-e92bf1b` taken (PR #606)
+- Backlog: PBI-1.78, PBI-1.97 and PBI-1.35 recorded as done (#605)
 - `bootstrap/stubs/bootstrap-project.sh`: `dotnet_sdk_accepted` drops the leading zeros of the patch before the length test, so `10.0.0000000099` is refused (PBI-1.78 point 1, #600)
 - `bootstrap/test.sh`: a test runs the `shasum` branch of `hasher` and `sha256_of` of `bootstrap/bash32.sh` on a `PATH` without `sha256sum` (PBI-1.78 point 3, #601)
 - `bootstrap/test.sh`: the agreement of a leg's shard counts and the numbering of its shards are checked for every leg of the matrix, not for three named legs (PBI-1.78 point 3, #602)
