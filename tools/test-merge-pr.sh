@@ -847,8 +847,13 @@ for bad_el in '"oops"' '7' 'null' '[]'; do
   n_el=$((n_el + 1))
   d=$(new_case "checks-non-object-$n_el")
   jq --argjson e "$bad_el" '.check_runs = [.check_runs[0], $e] + .check_runs[1:] + [{name:"late-job",status:"completed",conclusion:"failure"}] | .total_count += 2' "$d/checks-1.json" >"$d/checks.tmp" && mv "$d/checks.tmp" "$d/checks-1.json"
-  expect_refused "a check-runs response with the element $bad_el among the runs is refused as unreadable, and the runs after it are not dropped" "$d" "cannot read the check runs"
+  expect_refused "a check-runs response with the element $bad_el among the runs is refused as unreadable" "$d" "cannot read the check runs"
 done
+# check_runs that is an object whose values are good runs is not an array: unreadable as well (the
+# array test of the same line; without it the values would be read as the runs).
+d=$(new_case checks-object-not-array)
+jq '.check_runs = (.check_runs | to_entries | map({key: (.key | tostring), value}) | from_entries)' "$d/checks-1.json" >"$d/checks.tmp" && mv "$d/checks.tmp" "$d/checks-1.json"
+expect_refused "a check-runs response whose check_runs is an object of good runs, not an array, is refused as unreadable" "$d" "cannot read the check runs"
 
 d=$(new_case pages-cap)
 page_commits "$d" 1 100 1
