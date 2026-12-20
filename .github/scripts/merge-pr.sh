@@ -56,7 +56,9 @@
 # It also refuses a PR whose branch is not <type>/<short-description> with a type of Process P-2
 # § 1 (3) (or a name a tool assigns, claude/...), whose first commit holds files (it was not
 # claimed first, Process P-2 § 4 (1)), whose title never started with [claim] (the timeline has no
-# rename from a title that starts with it, Process P-2 § 4 (3)), and, when it changes a file other
+# rename from a title that starts with it, Process P-2 § 4 (3)), which was a draft at some time (the
+# timeline has a ready_for_review event, also when a PR was converted to draft and back, Process P-2
+# § 4 (2); a timeline that cannot be read refuses, as for the claim marker), and, when it changes a file other
 # than the records files (docs/BACKLOG.md, docs/BACKLOG-DONE.md, STATUS.md, CHANGELOG.md,
 # docs/NEXT_SESSION.md and memory/, RULES.md § 28 (1) (c); a renamed file counts by both its
 # names), unless its latest "Crog review:" comment is an APPROVE that names the head, the session
@@ -74,7 +76,8 @@
 #
 # A Rules edition PR (RULES.md L § 8: branch chore/rules-edition-<id>, title chore(rules): take
 # Rules edition <id>, every file it changes, a renamed one by both names, under
-# bootstrap/stubs/rules/) is exempt from the claim, from the changelog lines of earlier PRs and
+# bootstrap/stubs/rules/) is exempt from the claim (the rules on the first commit, the [claim]
+# title and the draft included), from the changelog lines of earlier PRs and
 # from the review, which L § 8 (2) and (3) let it skip. Everything else above applies to it. The
 # next PR that merges lists it in CHANGELOG.md.
 #
@@ -352,14 +355,18 @@ if [ "$pr_ok" = 1 ]; then
   fi
 
   # The timeline, every page (a page that cannot be read, or a timeline too long to read, refuses:
-  # the rules fail closed). It is read for every PR, a Rules edition PR included, for two things:
+  # the rules fail closed). It is read for every PR, a Rules edition PR included, for three things:
   #  - the claim marker: the title carried [claim] at some time (Process P-2 § 4 (3)). A PR opened
   #    with that marker and renamed to drop it has a "renamed" event whose old title starts with it;
   #    a PR whose title never had it has none. An edition PR is not asked for it.
   #  - a force-push: a "head_ref_force_pushed" event means the head of the branch was rewritten
   #    (Process P-2 § 7 (2): a pushed branch is never rebased or force-pushed).
+  #  - a draft: a "ready_for_review" event means the PR was a draft at some time (Process P-2
+  #    § 4 (2): a claim PR shall not be opened as a draft). A PR converted to draft and back has
+  #    the event too. An edition PR is not asked for it, as it is no claim.
   claimed_title=0
   force_pushed=0
+  was_draft=0
   timeline_ok=1
   page=1
   while :; do
@@ -384,6 +391,13 @@ if [ "$pr_ok" = 1 ]; then
       break
     fi
     [ "$forces" = 0 ] || force_pushed=1
+    readies="$(jq '[.[] | select(.event == "ready_for_review")] | length' <<<"$resp" 2>&1)"
+    if ! [[ "$readies" =~ ^[0-9]+$ ]]; then
+      reasons+=("cannot read the ready_for_review events of the timeline of PR #$pr (page $page): $readies") # rule: timeline-read
+      timeline_ok=0
+      break
+    fi
+    [ "$readies" = 0 ] || was_draft=1
     [ "$(jq 'length' <<<"$resp")" -ge 100 ] || break
     page=$((page + 1))
     if [ "$page" -gt 30 ]; then
@@ -394,6 +408,8 @@ if [ "$pr_ok" = 1 ]; then
   done
   [ "$force_pushed" = 0 ] || reasons+=("the head of PR #$pr was force-pushed (the timeline has a head_ref_force_pushed event): a pushed branch is never rebased or force-pushed (Process P-2 § 7 (2))") # rule: force-push
   [ "${edition:-0}" = 1 ] || [ "$timeline_ok" = 0 ] || [ "$claimed_title" = 1 ] || reasons+=("the title of PR #$pr never started with [claim]: the PR was not opened as a claim (Process P-2 § 4 (3))") # rule: claim-title
+
+  [ "${edition:-0}" = 1 ] || [ "$was_draft" = 0 ] || reasons+=("PR #$pr was opened as a draft (the timeline has a ready_for_review event; a PR converted to draft and back has it too): a claim PR shall not be opened as a draft (Process P-2 § 4 (2))") # rule: draft-claim
 fi
 
 # ---------- the check runs of the head, all pages ----------
