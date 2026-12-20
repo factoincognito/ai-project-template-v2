@@ -645,7 +645,7 @@ if [ "$done_ok" = 1 ] && [ "$(jq 'length' <<<"$done_json")" != 0 ]; then
     # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
     named_prog='
       def ids: [capture("(?<![A-Za-z0-9])PBI-(?<p>[A-Za-z0-9]+)\\.(?<n>[0-9]+)"; "g") | {p, n: (.n | tonumber)}];
-      def ranges: [capture("(?<![A-Za-z0-9])PBI-(?<p>[A-Za-z0-9]+)\\.(?<a>[0-9]+) to PBI-(?<q>[A-Za-z0-9]+)\\.(?<b>[0-9]+)"; "g")
+      def ranges: [capture("(?<![A-Za-z0-9])PBI-(?<p>[A-Za-z0-9]+)\\.(?<a>[0-9]+)\\s+to\\s+PBI-(?<q>[A-Za-z0-9]+)\\.(?<b>[0-9]+)"; "g")
         | select(.p == .q) | {p, a: (.a | tonumber), b: (.b | tonumber)}];
       ($text | split("\n") | map(rtrimstr("\r"))) as $lines
       | (first(range(0; $lines | length) | select($lines[.] | test("^## Next step[ \t]*$"))) // null) as $i

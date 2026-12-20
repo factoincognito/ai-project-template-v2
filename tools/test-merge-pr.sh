@@ -1936,6 +1936,20 @@ PBI-P.1 is next|PBI-P.1|refused|an ID of a phase that is not a number is named
 PBI-P.1 is next|PBI-1.1|merged|PBI-P.1 does not name PBI-1.1
 EDGES
 
+# a range is the same range whatever whitespace joins its words: a line end, two spaces or a tab (a
+# Next step is prose that a session wraps); for each form an ID between the ends is named, one
+# outside is not
+n=0
+for form in 'wrapped and indented|PBI-1.79 to\n  PBI-1.84' 'wrapped before "to"|PBI-1.79\nto PBI-1.84' 'wrapped after "to"|PBI-1.79 to\nPBI-1.84' 'wrapped on both sides of "to"|PBI-1.79\nto\nPBI-1.84' 'two spaces|PBI-1.79  to  PBI-1.84' 'a tab|PBI-1.79\tto\tPBI-1.84' 'CR LF|PBI-1.79 to\r\nPBI-1.84'; do
+  n=$((n + 1))
+  what="${form%%|*}"
+  text="$(printf '%b are open.' "${form#*|}")"
+  d=$(f27_case "f27-ws-in-$n" "$text" PBI-1.80)
+  expect_refused "a range $what names the ID between its ends" "$d" "PBI-1.80"
+  d=$(f27_case "f27-ws-out-$n" "$text" PBI-1.85)
+  expect_merged "a range $what does not name an ID outside it" "$d"
+done
+
 # the patch of docs/BACKLOG-DONE.md is read from the list of files, all pages, and a patch that is left out refuses
 
 d=$(f27_case f27-no-patch "PBI-1.100 is next." PBI-1.73)
