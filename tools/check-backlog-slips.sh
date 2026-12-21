@@ -10,13 +10,17 @@
 # heading. A line inside a fenced code block (``` or ~~~) is never an entry
 # line, a heading or text of an entry; a fence that is never closed is a
 # problem, since nothing after it would be judged.
-# A DONE entry is not judged. An open entry is judged when a line of it starts
-# (after indentation and an optional list marker) with `**Measure.**` or
-# `Measure.` and then `Not made` or `Persisted`, in any case: it must then hold
+# A DONE entry is not judged. An open entry is judged when its text holds a
+# measure that is not made, in either form, `Not made` or `Persisted` in any
+# case after the label: the bold label `**Measure.**` anywhere in a line, the
+# entry line itself included (an entry written as one line has it in the
+# middle), or the plain label `Measure.` at the start of a line, after
+# indentation and an optional list marker (it is not read in the middle of a
+# line, where an entry may quote it). The entry must then hold
 # `due YYYY-MM-DD` anywhere in its text, a real calendar date (month 01 to 12,
 # a day the month has, February 29 in leap years only), the word `due` not part
 # of a longer word and the date not part of a longer number. An entry with no
-# such measure paragraph is not judged.
+# such measure is not judged.
 #
 # Usage: bash tools/check-backlog-slips.sh [FILE]
 #   FILE defaults to docs/BACKLOG.md in the repository this script is in.
@@ -97,11 +101,13 @@ function has_due(line,   off, s, pos, before, after) {
   return 0
 }
 
-# measure(line): "Not made" or "Persisted" when the line starts a measure
-# paragraph that says so, else "".
-function measure(line,   t) {
+# measure(line): "Not made" or "Persisted" when the line holds the bold label
+# anywhere, or starts with the plain label, and says so; else "".
+function measure(line,   t, found) {
   t = tolower(line)
-  if (match(t, /^[ \t]*([-*+][ \t]+|[0-9]+[.)][ \t]+)?(\*\*measure\.\*\*|measure\.)[ \t]+(not[ \t]+made|persisted)([^a-z0-9]|$)/)) {
+  found = match(t, /\*\*measure\.\*\*[ \t]+(not[ \t]+made|persisted)([^a-z0-9]|$)/)
+  if (!found) found = match(t, /^[ \t]*([-*+][ \t]+|[0-9]+[.)][ \t]+)?measure\.[ \t]+(not[ \t]+made|persisted)([^a-z0-9]|$)/)
+  if (found) {
     t = substr(t, RSTART, RLENGTH)
     return (t ~ /persisted/) ? "Persisted" : "Not made"
   }
@@ -146,7 +152,7 @@ function flush() {
     sub(/\].*$/, "", marker)
     open = (marker != "DONE")
     eline = NR
-    kind = ""
+    kind = measure(line)
     due = has_due(line)
     entries++
     next

@@ -336,18 +336,82 @@ EOF
   expect_pass "$f"
 }
 
-test_the_measure_must_start_a_paragraph() {
-  # "Measure. Not made" in the middle of a line, and "not made" without the
-  # measure label, are not a measure paragraph.
+test_the_plain_label_is_read_only_at_the_start_of_a_line() {
+  # An entry may quote "Measure. Not made" in the middle of a line (PBI-1.104
+  # does, of PBI-1.99); that is not a measure of its own. "Not made" without
+  # the label is not one either.
   local f
   f="$(
     backlog <<'EOF'
-- **[NEXT] PBI-9.1** — A slip. See the line **Measure.** Not made in PBI-8.
+- **[NEXT] PBI-9.1** — A slip. PBI-8 said "Measure. Not made." and had no date.
 
-  The cause is that the check was not made. Measure. Not made is quoted here.
+  The cause is that the check was not made. Measure. Not made is quoted here,
+  and so is Measure. Persisted.
 EOF
   )"
   expect_pass "$f"
+}
+
+test_the_bold_label_is_read_anywhere_in_a_line() {
+  # A continuation line, and an entry written as one line (PBI-1.103's shape):
+  # the label is in the middle of the line.
+  local f
+  f="$(
+    backlog <<'EOF'
+- **[NEXT] PBI-9.1** — A slip.
+
+  The cause is a missing check. **Measure.** Not made. A candidate: a check.
+EOF
+  )"
+  expect_fail 'PBI-9.1 (line 1)' "$f"
+  grep -qF 'Not made' "$WORK/err" || die "stderr does not say what the measure is"
+  f="$(
+    backlog <<'EOF'
+- **[NEXT] PBI-9.2** — A slip. **Measure.** Persisted as PBI-9.3.
+EOF
+  )"
+  expect_fail 'PBI-9.2 (line 1)' "$f"
+  grep -qF 'Persisted' "$WORK/err" || die "stderr does not say the measure is persisted"
+}
+
+test_a_one_line_entry_with_a_bold_measure_needs_its_due_date() {
+  local f
+  f="$(
+    backlog <<'EOF'
+- **[NEXT] PBI-9.1** (Claude, 2026-12-21) — A slip in one line. **Measure.** Not made. Done when: it is.
+EOF
+  )"
+  expect_fail 'PBI-9.1 (line 1)' "$f"
+  f="$(
+    backlog <<'EOF'
+- **[NEXT] PBI-9.1** (Claude, 2026-12-21; due 2026-12-28) — A slip in one line. **Measure.** Not made. Done when: it is.
+EOF
+  )"
+  expect_pass "$f"
+  f="$(
+    backlog <<'EOF'
+- **[NEXT] PBI-9.1** (Claude, 2026-12-21) — A slip in one line. **Measure.** Not made. Due by due 2026-12-28.
+EOF
+  )"
+  expect_pass "$f"
+  grep -qF '1 entries, 1 judged' "$WORK/out" || {
+    show_err
+    die "the one-line entry was not counted as judged"
+  }
+}
+
+test_a_bold_label_in_the_middle_follows_the_word_end_and_done_rules() {
+  local f
+  f="$(
+    backlog <<'EOF'
+- **[NEXT] PBI-9.1** — A slip. **Measure.** Not madeup. **Measure.** Persistedly.
+- **[DONE] PBI-9.2** — A slip. **Measure.** Not made.
+- **[NEXT] PBI-9.3** — A slip. **Measure.** NOT MADE.
+EOF
+  )"
+  expect_fail 'PBI-9.3 (line 3)' "$f"
+  err_lacks 'PBI-9.1'
+  err_lacks 'PBI-9.2'
 }
 
 test_a_word_after_the_measure_text_is_not_a_match() {
@@ -453,6 +517,10 @@ test_a_longer_date_or_word_around_the_due_text_does_not_count() {
 
 test_a_valid_date_after_an_invalid_one_counts() {
   due_case 'due 2026-13-40, then due 2026-12-28' ok
+  # The valid date is the only date after the first candidate, and nothing
+  # else of the entry line (its own date 2026-12-21 has no "due") can serve.
+  due_case 'due 2026-02-30 and later due 2026-12-28' ok
+  due_case 'due 2026-02-30 and later due 2026-02-31' bad
 }
 
 test_a_date_without_due_does_not_count() {
