@@ -16,6 +16,8 @@ A bootstrapped project records the tag it was built from.
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- Changelog: the line of #618 added (#619)
+- `RULES.md` L § 14 (4) names the three refusals of the merge script added after the audit of 2026-12-20 (a claim PR opened as a draft, a conflict merge the PR does not state, a done entry that the `STATUS.md` next step still names), and the new (7) names `tools/check-backlog-slips.sh`; Adam adopted it, 2026-12-21 05:25 (PBI-1.100, PBI-1.102, PBI-1.103, PBI-1.104, #618)
 - Backlog: the measures of PBI-1.100, PBI-1.102, PBI-1.103 and PBI-1.104 recorded as made, and `STATUS.md` names the checks on `main` (#617)
 - Changelog: the line of #614 added (#615)
 - Changelog: the line of #611 added (#613)
