@@ -80,6 +80,14 @@
 # is not judged, since the API cannot show whether a hand-made merge had conflicts; a PR with no
 # merge commit is not affected; a commit list or comment list that cannot be read, a commit with
 # no list of parents, and a rule that fails to run refuse. A Rules edition PR is judged too.
+# It also refuses a PR that adds a "- **[DONE] PBI-<phase>.<n>**" entry to docs/BACKLOG-DONE.md
+# while the "## Next step" of STATUS.md at the head still names its ID, written alone or inside a
+# range ("PBI-1.79 to PBI-1.84", read by number): the Next step holds only what lies ahead
+# (Process P-9 § 6 (3) and (4), PBI-1.103). The added entries are read from the patch of the file in
+# the files of the PR; a patch that GitHub leaves out refuses. The rule is separate from the Last
+# update rule. It does not apply to a head with no STATUS.md or one with no Next step section (a
+# project may keep none); a STATUS.md that cannot be read refuses. A PR that adds no such entry is
+# not affected, and STATUS.md is not read for it unless it changes it.
 # It does not judge a review (Process P-3 has that); it reads what the comment names.
 #
 # A Rules edition PR (RULES.md L § 8: branch chore/rules-edition-<id>, title chore(rules): take
@@ -544,21 +552,79 @@ if [ "$pr_ok" = 1 ] && [ "${edition:-0}" = 0 ]; then
   fi
 fi
 
-# ---------- STATUS.md: "Last update" is not older than the claim (Process P-9 § 6 (4)) ----------
+# ---------- STATUS.md: "Last update" is not older than the claim, and the Next step names no entry the PR marks done (Process P-9 § 6 (4)) ----------
 
 # A PR that changes STATUS.md (by either name of a rename) leaves it, at its head, with a line
 # "Last update: YYYY-MM-DD" whose date is not before the day of its first commit, the claim. A line
 # that is missing, malformed or unreadable refuses. The date is compared as written, with no
 # time zone: a date written in the zone of the session is never earlier than the UTC date of the
 # commit in the zones east of UTC where this template's sessions run.
-if [ "$pr_ok" = 1 ] && [ "${files_ok:-0}" = 1 ] && jq -s -e 'any(.[]; .filename == "STATUS.md" or .previous_filename == "STATUS.md")' "$files" >/dev/null 2>&1; then
+#
+# A PR that adds a DONE entry to docs/BACKLOG-DONE.md leaves no ID of it in the "## Next step" of
+# STATUS.md at its head (Process P-9 § 6 (3) and (4), PBI-1.103): the Next step holds only what
+# lies ahead, so an entry that the PR marks done is taken out of it. The entries the PR adds are
+# the lines of the patch of docs/BACKLOG-DONE.md (read from the files of the PR above) that start
+# "+- **[DONE] PBI-<phase>.<n>**" and whose ID has no removed line of the same form in the patch
+# (a changed or moved old entry is not a new one). The patch of the file is left out by GitHub for
+# a large file; a patch that is not a string refuses, since the entries cannot be read. The IDs of
+# the Next step (the section from its heading to the next "## " heading or the end of the file)
+# are read one by one ("PBI-1.73") and as ranges of one phase ("PBI-1.79 to PBI-1.84", compared
+# by number and never expanded); a range with a reversed end or ends in two phases names its two
+# IDs only. A head with no STATUS.md, or a STATUS.md with no Next step, is not judged (a project
+# may keep none); a STATUS.md that cannot be read refuses. STATUS.md is read once for this and for
+# the Last update.
+status_changed=0
+done_json="[]"
+done_ok=0
+if [ "$pr_ok" = 1 ] && [ "${files_ok:-0}" = 1 ]; then
+  jq -s -e 'any(.[]; .filename == "STATUS.md" or .previous_filename == "STATUS.md")' "$files" >/dev/null 2>&1 && status_changed=1
+  # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
+  done_prog='
+    def entries($p):
+      map(select(startswith($p)) | .[1:] | capture("^- \\*\\*\\[DONE\\] (?<id>PBI-[A-Za-z0-9]+\\.[0-9]+)\\*\\*") | .id);
+    [.[] | select(.filename == "docs/BACKLOG-DONE.md") | .patch | split("\n")] | add // []
+    | . as $l
+    | ($l | entries("-")) as $gone
+    | reduce ($l | entries("+"))[] as $i ([]; if index($i) != null or ($gone | index($i)) != null then . else . + [$i] end)'
+  nopatch="$(jq -s -r '[.[] | select(.filename == "docs/BACKLOG-DONE.md" and ((.patch | type) != "string"))] | length' "$files" 2>&1)"
+  if ! [[ "$nopatch" =~ ^[0-9]+$ ]]; then
+    reasons+=("cannot judge the files of PR #$pr, so the entries it marks done cannot be read: $nopatch") # rule: done-judge
+  elif [ "$nopatch" != 0 ]; then
+    reasons+=("the patch of docs/BACKLOG-DONE.md is not in the files of PR #$pr (GitHub leaves it out of a large file), so the entries the PR marks done cannot be read and the Next step of STATUS.md cannot be checked against them (Process P-9 § 6 (4))") # rule: done-patch
+  elif ! done_json="$(jq -s -c "$done_prog" "$files" 2>&1)" || ! jq -e 'type == "array"' >/dev/null 2>&1 <<<"$done_json"; then
+    reasons+=("cannot read the entries that PR #$pr marks done in docs/BACKLOG-DONE.md: $done_json") # rule: done-judge
+    done_json="[]"
+  else
+    done_ok=1
+  fi
+fi
+
+# STATUS.md at the head: read when the PR changes it or marks an entry done. st_state is ok (the
+# text is in st_text, which may be empty), missing (the API says 404) or unreadable.
+st_state="not read"
+st_json=""
+st_text=""
+if [ "$pr_ok" = 1 ] && { [ "$status_changed" = 1 ] || [ "$(jq 'length' <<<"$done_json")" != 0 ]; }; then
+  if st_json="$(gh api "repos/$repo/contents/STATUS.md?ref=$head" 2>&1)"; then
+    if st_b64="$(jq -er 'select(.encoding == "base64") | .content' <<<"$st_json" 2>/dev/null)" &&
+      st_text="$(tr -d '\n' <<<"$st_b64" | base64 -d 2>/dev/null)"; then
+      st_state=ok
+    else
+      st_state=unreadable
+    fi
+  elif grep -qF '(HTTP 404)' <<<"$st_json"; then
+    st_state=missing
+  else
+    st_state=unreadable
+  fi
+fi
+
+if [ "$status_changed" = 1 ]; then
   claim_day="$(jq -rs 'map(.commit.committer.date // empty) | min // empty' "${commits:-/dev/null}" 2>/dev/null | head -n 1)"
   claim_day="${claim_day:0:10}"
   if ! [[ "$claim_day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
     reasons+=("cannot read the date of the first commit of PR #$pr, so the Last update of STATUS.md cannot be checked (got: ${claim_day:-none})") # rule: status-date
-  elif st_json="$(gh api "repos/$repo/contents/STATUS.md?ref=$head" 2>&1)" &&
-    st_b64="$(jq -er 'select(.encoding == "base64") | .content' <<<"$st_json" 2>/dev/null)" &&
-    st_text="$(tr -d '\n' <<<"$st_b64" | base64 -d 2>/dev/null)" && [ -n "$st_text" ]; then
+  elif [ "$st_state" = ok ] && [ -n "$st_text" ]; then
     last_update="$(sed -n 's/^Last update: \([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\)[[:space:]]*$/\1/p' <<<"$st_text" | head -n 1)"
     if [ -z "$last_update" ]; then
       reasons+=("STATUS.md at the head has no line 'Last update: YYYY-MM-DD'") # rule: status-line
@@ -567,6 +633,40 @@ if [ "$pr_ok" = 1 ] && [ "${files_ok:-0}" = 1 ] && jq -s -e 'any(.[]; .filename 
     fi
   else
     reasons+=("cannot read STATUS.md at the head ${head:0:7}: ${st_json:-no answer}") # rule: status-read
+  fi
+fi
+
+# The entries the PR marks done against the Next step. A STATUS.md that the Last update rule has
+# already refused as unreadable is not refused a second time.
+if [ "$done_ok" = 1 ] && [ "$(jq 'length' <<<"$done_json")" != 0 ]; then
+  if [ "$st_state" = unreadable ]; then
+    [ "$status_changed" = 1 ] || reasons+=("cannot read STATUS.md at the head ${head:0:7}, so its Next step cannot be checked against the entries PR #$pr marks done in docs/BACKLOG-DONE.md (Process P-9 § 6 (4)): ${st_json:-no answer}") # rule: done-status-read
+  elif [ "$st_state" = ok ]; then
+    # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
+    named_prog='
+      def ids: [capture("(?<![A-Za-z0-9])PBI-(?<p>[A-Za-z0-9]+)\\.(?<n>[0-9]+)"; "g") | {p, n: (.n | tonumber)}];
+      def ranges: [capture("(?<![A-Za-z0-9])PBI-(?<p>[A-Za-z0-9]+)\\.(?<a>[0-9]+)\\s+to\\s+PBI-(?<q>[A-Za-z0-9]+)\\.(?<b>[0-9]+)"; "g")
+        | select(.p == .q) | {p, a: (.a | tonumber), b: (.b | tonumber)}];
+      ($text | split("\n") | map(rtrimstr("\r"))) as $lines
+      | (first(range(0; $lines | length) | select($lines[.] | test("^## Next step[ \t]*$"))) // null) as $i
+      | if $i == null then empty
+        else
+          $lines[$i + 1:] as $rest
+          | (first(range(0; $rest | length) | select($rest[.] | startswith("## "))) // ($rest | length)) as $n
+          | ($rest[:$n] | join("\n")) as $section
+          | ($section | ids) as $singles
+          | ($section | ranges) as $spans
+          | $added[]
+          | . as $id
+          | ($id | capture("^PBI-(?<p>[A-Za-z0-9]+)\\.(?<n>[0-9]+)$") | {p, n: (.n | tonumber)}) as $x
+          | select(($singles | any(.p == $x.p and .n == $x.n)) or ($spans | any(.p == $x.p and .a <= $x.n and $x.n <= .b)))
+        end'
+    if ! named="$(jq -n -r --arg text "$st_text" --argjson added "$done_json" "$named_prog" 2>&1)"; then
+      reasons+=("cannot read the Next step of STATUS.md at the head ${head:0:7}: $named") # rule: done-status-judge
+    elif [ -n "$named" ]; then
+      named_list="$(paste -sd, - <<<"$named" | sed 's/,/, /g')"
+      reasons+=("the Next step of STATUS.md still names $named_list, which PR #$pr marks done in docs/BACKLOG-DONE.md: the Next step holds only what lies ahead, so a PR that marks an entry done takes it out of it (Process P-9 § 6 (4))") # rule: done-status-named
+    fi
   fi
 fi
 

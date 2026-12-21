@@ -78,13 +78,16 @@ case "$path" in
     if [ -f "$d/changelog-fails" ]; then echo '{"message":"Not Found"}'; exit 1; fi
     cat "$d/changelog-contents.json" ;;
   repos/*/*/contents/STATUS.md)
-    if [ -f "$d/status-fails" ]; then echo '{"message":"Not Found"}'; exit 1; fi
+    # status-error: the read fails for another reason than a missing file (HTTP 500)
+    if [ -f "$d/status-error" ]; then echo '{"message":"Server Error","status":"500"}'; echo "gh: Server Error (HTTP 500)" >&2; exit 1; fi
+    # status-fails: the file is not at the head (HTTP 404); gh prints the body, then its own line
+    if [ -f "$d/status-fails" ]; then echo '{"message":"Not Found","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
     cat "$d/status-contents.json" ;;
   repos/*/*/pulls/*/commits)
     if [ -f "$d/commits-fails" ] || [ -f "$d/commits-fails-$page" ]; then echo '{"message":"Server Error"}'; exit 1; fi
     if [ -f "$d/commits-$page.json" ]; then cat "$d/commits-$page.json"; else echo '[]'; fi ;;
   repos/*/*/pulls/*/files)
-    if [ -f "$d/files-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
+    if [ -f "$d/files-fails" ] || [ -f "$d/files-fails-$page" ]; then echo '{"message":"Server Error"}'; exit 1; fi
     if [ -f "$d/files-$page.json" ]; then cat "$d/files-$page.json"; else echo '[]'; fi ;;
   repos/*/*/issues/*/timeline)
     if [ -f "$d/timeline-fails" ]; then echo '{"message":"Server Error"}'; exit 1; fi
@@ -317,6 +320,32 @@ set_status() {
   local text
   text=$(printf '# Status\n\n%s\n\n## Phase\nx\n' "$2")
   jq -n --arg c "$(printf '%s\n' "$text" | base64 | tr -d '\n')" '{encoding:"base64",content:$c}' >"$1/status-contents.json"
+}
+
+# set_status_text <dir> <text>: the STATUS.md of the head is exactly <text> (it may be empty)
+set_status_text() {
+  jq -n --arg c "$(printf '%s' "$2" | base64 | tr -d '\n')" '{encoding:"base64",content:$c}' >"$1/status-contents.json"
+}
+
+# status_with_next <next step text>: a STATUS.md with the four headings whose "Next step" is the text.
+# The other sections name entries too (PBI-1.73 in Phase, PBI-1.74 in Current focus, PBI-1.75 to
+# PBI-1.78 in Blockers), so that a rule that read the whole file would be seen
+status_with_next() {
+  printf '# Status\n\nLast update: 2026-12-07\n\n## Phase\nBuild. PBI-1.73 is under way.\n\n## Current focus\nPBI-1.74 first.\n\n## Next step\n%s\n\n## Blockers\nPBI-1.75 to PBI-1.78 wait.\n' "$1"
+}
+
+# done_patch <ID>...: the patch of docs/BACKLOG-DONE.md of a PR that adds one DONE entry for each ID
+# under a heading that is already there (GitHub's patch has no file header: it starts at the hunk)
+done_patch() {
+  local i
+  printf '@@ -10,3 +10,%d @@ ## Open findings\n ## Findings of the audit\n \n' "$(($# + 3))"
+  for i in "$@"; do printf '+- **[DONE] %s** (2026-12-20, #608) — the title of %s\n' "$i" "$i"; done
+  printf ' - **[DONE] PBI-1.1** (2026-09-30, PR #65) — an old entry\n'
+}
+
+# set_done_files <dir> <patch>: the PR changes docs/BACKLOG-DONE.md, with the patch the API gives
+set_done_files() {
+  jq -n --arg p "$2" '[{filename:"docs/BACKLOG-DONE.md",status:"modified",patch:$p}]' >"$1/files-1.json"
 }
 
 GOOD_VERDICT="$(verdict_body "${HEAD_SHA:0:7}" 'Crog review: APPROVE' yes yes yes)"
@@ -1089,7 +1118,7 @@ set_status "$d" 'Last update: 2026-12-07'
 expect_merged "a PR that changes only records files needs no verdict" "$d"
 
 d=$(new_case gate-backlog-done)
-set_files "$d" docs/BACKLOG-DONE.md
+set_done_files "$d" $'@@ -1,2 +1,2 @@\n-An old line.\n+A new line.\n # Backlog, done'
 expect_merged "docs/BACKLOG-DONE.md is a records file and needs no verdict" "$d"
 
 # edition_case <name>: a Rules edition PR (RULES.md L § 8), which has no claim, no changelog line of
@@ -1727,6 +1756,273 @@ printf '[{"filename":"memory/status.md","previous_filename":"STATUS.md"}]\n' >"$
 : >"$d/status-fails"
 expect_refused "a rename of STATUS.md is a change of it (the file is read at the head and is not there)" "$d" "cannot read STATUS.md"
 
+# ---------- F27 (PBI-1.103): a done entry that the Next step of STATUS.md still names is refused (P-9 § 6 (4)) ----------
+
+# f27_case <name> <Next step text> <ID>...: a PR that adds a DONE entry to docs/BACKLOG-DONE.md for
+# each ID, and a STATUS.md at its head whose Next step is the text
+f27_case() {
+  local c next="$2"
+  c=$(new_case "$1")
+  shift 2
+  set_done_files "$c" "$(done_patch "$@")"
+  set_status_text "$c" "$(status_with_next "$next")"
+  echo "$c"
+}
+
+# the Next step of STATUS.md as it stood when #608 marked PBI-1.73 and PBI-1.79 to PBI-1.89 done
+read -r -d '' NEXT_STEP_608 <<'TEXT'
+PBI-1.73 and PBI-1.79 to PBI-1.84 in [`docs/BACKLOG.md`](https://github.com/factoincognito/ai-project-template-v2/blob/main/docs/BACKLOG.md), due 2026-12-28: the conditions of the conditional accept after the incremental audit of 2026-12-18. PBI-1.90, the port of acuteping's merge script and PR description check (product office PO-226), is done ([#567](https://github.com/factoincognito/ai-project-template-v2/pull/567)): a merge here goes through `.github/scripts/merge-pr.sh` (`RULES.md` L § 14). PBI-1.92, the checks for the findings the script did not yet prevent, is done ([#571](https://github.com/factoincognito/ai-project-template-v2/pull/571)): the script refuses a force-pushed head, a verdict without a threat model, a bare comment of the author's account and a stale "Last update", and `tools/merge-main.sh` updates a branch with the trailers (`RULES.md` L § 14 (4)). PBI-1.91, the PR template that ships with a bootstrapped project, is done ([#574](https://github.com/factoincognito/ai-project-template-v2/pull/574)): it has the parts the description check demands.
+TEXT
+
+d=$(f27_case f27-single "PBI-1.73 in docs/BACKLOG.md, due 2026-12-28." PBI-1.73)
+expect_refused "a PR that adds a DONE entry whose ID the Next step names is refused" "$d" "still names"
+if has "$err" "Process P-9 § 6 (4)" && has "$err" "PBI-1.73" && has "$err" "docs/BACKLOG-DONE.md" && has "$err" "Next step"; then
+  ok "the reason names Process P-9 § 6 (4), the ID, the file and the Next step"
+else
+  bad "the reason names Process P-9 § 6 (4), the ID, the file and the Next step" "$err"
+fi
+if [ "$(error_lines)" = 1 ]; then ok "one stale Next step is one reason"; else bad "one stale Next step is one reason (error lines $(error_lines))" "$err"; fi
+
+d=$(f27_case f27-in-range "PBI-1.79 to PBI-1.84 in docs/BACKLOG.md." PBI-1.82)
+expect_refused "an ID inside a range of the Next step is named by it" "$d" "PBI-1.82"
+
+d=$(f27_case f27-608 "$NEXT_STEP_608" PBI-1.73 PBI-1.79 PBI-1.80 PBI-1.81 PBI-1.82 PBI-1.83 PBI-1.84 PBI-1.85 PBI-1.86 PBI-1.87 PBI-1.88 PBI-1.89)
+expect_refused "the Next step of #608 against the 12 entries it marked done is refused (it was not)" "$d" "still names"
+all_named=1
+for i in PBI-1.73 PBI-1.79 PBI-1.80 PBI-1.81 PBI-1.82 PBI-1.83 PBI-1.84; do has "$err" "$i" || all_named=0; done
+if [ "$all_named" = 1 ] && ! has "$err" "PBI-1.85" && ! has "$err" "PBI-1.89" && [ "$(error_lines)" = 1 ]; then
+  ok "#608: the one reason lists the 7 IDs the Next step names (the single and the range) and not the 5 it does not"
+else
+  bad "#608: the one reason lists the 7 IDs the Next step names (the single and the range) and not the 5 it does not" "$err"
+fi
+
+d=$(f27_case f27-other-ids "PBI-1.100 to PBI-1.104 in docs/BACKLOG.md, due 2026-12-28." PBI-1.73 PBI-1.79 PBI-1.89)
+expect_merged "a Next step that names other IDs does not refuse the entries the PR marks done" "$d"
+
+d=$(f27_case f27-other-sections "PBI-1.100 in docs/BACKLOG.md." PBI-1.73 PBI-1.74 PBI-1.76)
+expect_merged "an ID named only in Phase, Current focus or Blockers is not named by the Next step" "$d"
+
+d=$(f27_case f27-last-section "PBI-1.73 is next." PBI-1.73)
+set_status_text "$d" $'# Status\n\nLast update: 2026-12-07\n\n## Blockers\nNone.\n\n## Next step\nPBI-1.73 is next.'
+expect_refused "a Next step that is the last section, with no newline at the end of the file, is read to the end" "$d" "PBI-1.73"
+
+d=$(f27_case f27-subheading "x" PBI-1.73)
+set_status_text "$d" $'# Status\n\n## Next step\nSee below.\n\n### Detail\nPBI-1.73 first.\n\n## Blockers\nNone.\n'
+expect_refused "a sub-heading (###) does not end the Next step" "$d" "PBI-1.73"
+
+d=$(f27_case f27-crlf "x" PBI-1.73)
+set_status_text "$d" "$(status_with_next 'PBI-1.73 is next.' | sed 's/$/\r/')"
+expect_refused "a STATUS.md with CR LF line ends has its Next step read" "$d" "PBI-1.73"
+
+d=$(f27_case f27-heading-trailing-space "x" PBI-1.73)
+set_status_text "$d" $'# Status\n\n## Next step  \nPBI-1.73 is next.\n\n## Blockers\nNone.\n'
+expect_refused "a Next step heading with trailing spaces is the heading" "$d" "PBI-1.73"
+
+d=$(f27_case f27-no-section "x" PBI-1.73)
+set_status_text "$d" $'# Status\n\n## Phase\nPBI-1.73 is under way.\n\n## Blockers\nNone.\n'
+expect_merged "a STATUS.md with no Next step section does not refuse" "$d"
+
+d=$(f27_case f27-empty-status "x" PBI-1.73)
+set_status_text "$d" ''
+expect_merged "an empty STATUS.md has no Next step section and does not refuse" "$d"
+
+d=$(f27_case f27-status-missing "PBI-1.73 is next." PBI-1.73)
+: >"$d/status-fails"
+expect_merged "a head with no STATUS.md (404) is not refused: the rule does not apply" "$d"
+
+d=$(f27_case f27-status-unreadable "PBI-1.73 is next." PBI-1.73)
+: >"$d/status-error"
+expect_refused "a STATUS.md that cannot be read (HTTP 500) refuses" "$d" "cannot read STATUS.md"
+if has "$err" "Process P-9 § 6 (4)" && [ "$(error_lines)" = 1 ]; then ok "the unreadable STATUS.md gives one reason and names Process P-9 § 6 (4)"; else bad "the unreadable STATUS.md gives one reason and names Process P-9 § 6 (4)" "$err"; fi
+
+d=$(f27_case f27-status-no-content "PBI-1.73 is next." PBI-1.73)
+printf '{"encoding":"none","content":""}\n' >"$d/status-contents.json"
+expect_refused "a STATUS.md that the API gives with no content (a file over 1 MB) refuses" "$d" "cannot read STATUS.md"
+
+d=$(f27_case f27-status-not-json "PBI-1.73 is next." PBI-1.73)
+printf 'this is not json\n' >"$d/status-contents.json"
+expect_refused "an answer for STATUS.md that is not JSON refuses" "$d" "cannot read STATUS.md"
+
+# a PR that adds no DONE entry is not affected, and STATUS.md is not read for it
+
+d=$(new_case f27-no-files)
+set_status_text "$d" "$(status_with_next 'PBI-1.73 is next.')"
+expect_merged "a PR that changes no file is not affected" "$d"
+if ! has "$(cat "$d/calls.log")" "contents/STATUS.md"; then ok "STATUS.md is not read for a PR that changes no file"; else bad "STATUS.md is not read for a PR that changes no file"; fi
+
+d=$(new_case f27-done-no-entry)
+set_done_files "$d" $'@@ -3,2 +3,2 @@\n-Entries of the first phase.\n+Entries of phase 1.\n # Backlog, done'
+set_status_text "$d" "$(status_with_next 'PBI-1.1 is next.')"
+expect_merged "a PR that changes docs/BACKLOG-DONE.md and adds no entry is not affected" "$d"
+if ! has "$(cat "$d/calls.log")" "contents/STATUS.md"; then ok "STATUS.md is not read for a PR that adds no DONE entry"; else bad "STATUS.md is not read for a PR that adds no DONE entry"; fi
+
+d=$(new_case f27-done-removed)
+set_done_files "$d" $'@@ -9,3 +9,2 @@\n ## Findings\n-- **[DONE] PBI-1.73** (2026-12-20) — a title\n - **[DONE] PBI-1.1** — old'
+set_status_text "$d" "$(status_with_next 'PBI-1.73 is next.')"
+expect_merged "a PR that removes a DONE entry adds none" "$d"
+
+d=$(new_case f27-not-done-line)
+set_done_files "$d" $'@@ -9,3 +9,7 @@\n ## Findings\n+## Phase PBI-1.73\n+### PBI-1.73\n+- **[NEXT] PBI-1.73** — still open\n+- **[BLOCKED] PBI-1.73** — blocked\n+  - **[DONE] PBI-1.73** — an indented line is detail, not an entry\n+Some text: - **[DONE] PBI-1.73** — in a sentence\n+  **[DONE] PBI-1.73**\n - **[DONE] PBI-1.1** — old'
+set_status_text "$d" "$(status_with_next 'PBI-1.73 is next.')"
+expect_merged "added lines that are not a [DONE] entry line (headings, other markers, indented, in a sentence) do not count" "$d"
+
+d=$(new_case f27-changed-old-entry)
+set_done_files "$d" $'@@ -9,3 +9,3 @@\n ## Findings\n-- **[DONE] PBI-1.73** (2026-12-01) — an old title\n+- **[DONE] PBI-1.73** (2026-12-01, PR #5) — an old title, with its PR\n - **[DONE] PBI-1.1** — old'
+set_status_text "$d" "$(status_with_next 'PBI-1.73 is next.')"
+expect_merged "a changed line of an old entry (removed and added with the same ID) is not an added entry" "$d"
+
+d=$(new_case f27-moved-entry)
+set_done_files "$d" $'@@ -9,2 +9,1 @@\n ## Findings\n-- **[DONE] PBI-1.73** (2026-12-01) — a title\n@@ -40,1 +39,2 @@\n ## Another section\n+- **[DONE] PBI-1.73** (2026-12-01) — a title'
+set_status_text "$d" "$(status_with_next 'PBI-1.73 is next.')"
+expect_merged "an entry moved inside the file (removed in one hunk, added in another) is not an added entry" "$d"
+
+d=$(new_case f27-changed-and-new)
+set_done_files "$d" $'@@ -9,3 +9,4 @@\n ## Findings\n-- **[DONE] PBI-1.73** (2026-12-01) — an old title\n+- **[DONE] PBI-1.73** (2026-12-01, PR #5) — an old title\n+- **[DONE] PBI-1.74** (2026-12-20) — a new entry'
+set_status_text "$d" "$(status_with_next 'PBI-1.73 and PBI-1.74 are next.')"
+expect_refused "next to a changed old entry, a new entry is still judged" "$d" "PBI-1.74"
+if ! has "$err" "PBI-1.73"; then ok "the changed old entry is not named in the reason"; else bad "the changed old entry is not named in the reason" "$err"; fi
+
+d=$(f27_case f27-one-reason-many-ids "PBI-1.73, PBI-1.80 and PBI-1.90 are next." PBI-1.90 PBI-1.80 PBI-1.73 PBI-1.73)
+expect_refused "several IDs named are one reason" "$d" "PBI-1.90, PBI-1.80, PBI-1.73"
+if [ "$(error_lines)" = 1 ] && [ "$(grep -o 'PBI-1.73' <<<"$err" | wc -l | tr -d '[:space:]')" = 1 ]; then
+  ok "the IDs are listed in the order of the patch, each once, in one reason"
+else
+  bad "the IDs are listed in the order of the patch, each once, in one reason" "$err"
+fi
+
+d=$(f27_case f27-other-file-name "PBI-1.73 is next." PBI-1.73)
+printf '[{"filename":"memory/docs/BACKLOG-DONE.md","status":"modified"},{"filename":"memory/docs/BACKLOG-DONE.md.orig","status":"modified"}]\n' >"$d/files-1.json"
+expect_merged "only docs/BACKLOG-DONE.md is the done file: another path, with or without a patch, is not judged" "$d"
+if ! has "$(cat "$d/calls.log")" "contents/STATUS.md"; then ok "STATUS.md is not read for another path"; else bad "STATUS.md is not read for another path"; fi
+
+# the edges of the ranges and of the IDs, one case for each line: <Next step text>|<IDs added>|<refused or merged>|<what it shows>
+n=0
+while IFS='|' read -r next added want what; do
+  n=$((n + 1))
+  read -ra ids <<<"$added"
+  d=$(f27_case "f27-edge-$n" "$next" "${ids[@]}")
+  if [ "$want" = refused ]; then
+    expect_refused "$what" "$d" "still names"
+  else
+    expect_merged "$what" "$d"
+  fi
+done <<'EDGES'
+PBI-1.9 to PBI-1.11|PBI-1.10|refused|a range is read by number: PBI-1.10 is inside PBI-1.9 to PBI-1.11
+PBI-1.9 to PBI-1.11|PBI-1.9|refused|the first end of a range is named
+PBI-1.9 to PBI-1.11|PBI-1.11|refused|the last end of a range is named
+PBI-1.9 to PBI-1.11|PBI-1.12|merged|the ID after a range is not named
+PBI-1.9 to PBI-1.11|PBI-1.8|merged|the ID before a range is not named
+PBI-1.9 to PBI-1.11|PBI-1.1|merged|PBI-1.1 is not inside PBI-1.9 to PBI-1.11 although it starts PBI-1.11
+PBI-1.5 to PBI-1.5|PBI-1.5|refused|a range with equal ends names its ID
+PBI-1.5 to PBI-1.5|PBI-1.6|merged|a range with equal ends names nothing else
+PBI-1.84 to PBI-1.79|PBI-1.80|merged|a range with reversed ends is not expanded: an ID between them is not named
+PBI-1.84 to PBI-1.79|PBI-1.79|refused|a range with reversed ends names its first ID
+PBI-1.84 to PBI-1.79|PBI-1.84|refused|a range with reversed ends names its second ID
+PBI-1.9 to PBI-2.11|PBI-1.10|merged|a range across two phases is not expanded: PBI-1.10 is not named
+PBI-1.9 to PBI-2.11|PBI-2.10|merged|a range across two phases is not expanded: PBI-2.10 is not named
+PBI-1.9 to PBI-2.11|PBI-1.9|refused|a range across two phases names its first ID
+PBI-1.9 to PBI-2.11|PBI-2.11|refused|a range across two phases names its second ID
+PBI-1.79 to PBI-1.x|PBI-1.80|merged|a range with a non-numeric end is read as one ID: PBI-1.80 is not named
+PBI-1.79 to PBI-1.x|PBI-1.79|refused|a range with a non-numeric end names its first ID
+PBI-1.730 is next|PBI-1.73|merged|PBI-1.730 does not name PBI-1.73
+PBI-1.7 is next|PBI-1.73|merged|PBI-1.7 does not name PBI-1.73
+see PBI-1.73.|PBI-1.73|refused|an ID at the end of a sentence is named
+PBI-1.1 to PBI-1.99999999999999999999|PBI-1.5|refused|a range with a huge end names an ID inside it (and is not expanded)
+PBI-1.1 to PBI-1.3 and PBI-1.7 to PBI-1.9|PBI-1.5|merged|an ID in the gap between two ranges is not named
+PBI-1.1 to PBI-1.3 and PBI-1.7 to PBI-1.9|PBI-1.8|refused|an ID in the second of two ranges is named
+PBI-1.73,PBI-1.80,PBI-1.90|PBI-1.80|refused|IDs separated by commas are read one by one
+[PBI-1.73](https://example.com/PBI-1.73)|PBI-1.73|refused|an ID in a link is named
+PBI-P.1 is next|PBI-P.1|refused|an ID of a phase that is not a number is named
+PBI-P.1 is next|PBI-1.1|merged|PBI-P.1 does not name PBI-1.1
+EDGES
+
+# a range is the same range whatever whitespace joins its words: a line end, two spaces or a tab (a
+# Next step is prose that a session wraps); for each form an ID between the ends is named, one
+# outside is not
+n=0
+for form in 'wrapped and indented|PBI-1.79 to\n  PBI-1.84' 'wrapped before "to"|PBI-1.79\nto PBI-1.84' 'wrapped after "to"|PBI-1.79 to\nPBI-1.84' 'wrapped on both sides of "to"|PBI-1.79\nto\nPBI-1.84' 'two spaces|PBI-1.79  to  PBI-1.84' 'a tab|PBI-1.79\tto\tPBI-1.84' 'CR LF|PBI-1.79 to\r\nPBI-1.84'; do
+  n=$((n + 1))
+  what="${form%%|*}"
+  text="$(printf '%b are open.' "${form#*|}")"
+  d=$(f27_case "f27-ws-in-$n" "$text" PBI-1.80)
+  expect_refused "a range $what names the ID between its ends" "$d" "PBI-1.80"
+  d=$(f27_case "f27-ws-out-$n" "$text" PBI-1.85)
+  expect_merged "a range $what does not name an ID outside it" "$d"
+done
+
+# the patch of docs/BACKLOG-DONE.md is read from the list of files, all pages, and a patch that is left out refuses
+
+d=$(f27_case f27-no-patch "PBI-1.100 is next." PBI-1.73)
+printf '[{"filename":"docs/BACKLOG-DONE.md","status":"modified","additions":900,"deletions":3,"changes":903}]\n' >"$d/files-1.json"
+expect_refused "docs/BACKLOG-DONE.md with no patch (GitHub leaves it out of a large file) refuses, also when the Next step names nothing of it" "$d" "cannot be read"
+if has "$err" "Process P-9 § 6 (4)" && has "$err" "patch" && [ "$(error_lines)" = 1 ]; then ok "the reason names the patch and Process P-9 § 6 (4)"; else bad "the reason names the patch and Process P-9 § 6 (4)" "$err"; fi
+
+d=$(f27_case f27-patch-null "PBI-1.100 is next." PBI-1.73)
+printf '[{"filename":"docs/BACKLOG-DONE.md","status":"modified","patch":null}]\n' >"$d/files-1.json"
+expect_refused "docs/BACKLOG-DONE.md with a patch that is null refuses" "$d" "cannot be read"
+
+d=$(f27_case f27-patch-number "PBI-1.100 is next." PBI-1.73)
+printf '[{"filename":"docs/BACKLOG-DONE.md","status":"modified","patch":5}]\n' >"$d/files-1.json"
+expect_refused "docs/BACKLOG-DONE.md with a patch that is not a string refuses" "$d" "cannot be read"
+
+d=$(f27_case f27-patch-empty-string "PBI-1.73 is next." PBI-1.73)
+printf '[{"filename":"docs/BACKLOG-DONE.md","status":"modified","patch":""}]\n' >"$d/files-1.json"
+expect_merged "an empty patch string is a patch that adds nothing" "$d"
+
+d=$(f27_case f27-no-patch-no-status "PBI-1.100 is next." PBI-1.73)
+printf '[{"filename":"docs/BACKLOG-DONE.md","status":"modified"}]\n' >"$d/files-1.json"
+: >"$d/status-fails"
+expect_refused "a missing patch refuses also when STATUS.md is not at the head" "$d" "cannot be read"
+
+d=$(f27_case f27-page-2 "PBI-1.73 is next." PBI-1.73)
+jq -nc '[range(0; 100) | {filename: ("memory/note-\(.).md")}]' >"$d/files-1.json"
+jq -nc --arg p "$(done_patch PBI-1.73)" '[{filename:"docs/BACKLOG-DONE.md",status:"modified",patch:$p}]' >"$d/files-2.json"
+expect_refused "docs/BACKLOG-DONE.md on the second page of the files is found" "$d" "PBI-1.73"
+
+d=$(f27_case f27-page-2-unreadable "PBI-1.73 is next." PBI-1.73)
+jq -nc '[range(0; 100) | {filename: ("memory/note-\(.).md")}]' >"$d/files-1.json"
+: >"$d/files-fails-2"
+expect_refused "a second page of the files that cannot be read refuses with the read reason" "$d" "cannot read the files of PR #7 (page 2)"
+if ! has "$err" "still names"; then ok "an unreadable list of files gives no second, misleading reason"; else bad "an unreadable list of files gives no second, misleading reason" "$err"; fi
+
+d=$(f27_case f27-files-unreadable "PBI-1.73 is next." PBI-1.73)
+: >"$d/files-fails"
+expect_refused "a list of files that cannot be read refuses" "$d" "cannot read the files"
+
+# a PR that changes STATUS.md too: the file is read once, and the two rules are separate
+
+# set_files_both <dir>: the PR changes STATUS.md and adds a DONE entry for PBI-1.73
+set_files_both() {
+  jq -n --arg p "$(done_patch PBI-1.73)" '[{filename:"STATUS.md",status:"modified"},{filename:"docs/BACKLOG-DONE.md",status:"modified",patch:$p}]' >"$1/files-1.json"
+}
+
+d=$(f27_case f27-status-changed-fixed "PBI-1.100 is next." PBI-1.73)
+set_files_both "$d"
+expect_merged "a PR that marks an entry done and fixes the Next step in STATUS.md merges" "$d"
+if [ "$(grep -c 'contents/STATUS.md' "$d/calls.log")" = 1 ]; then ok "STATUS.md is read once for both rules"; else bad "STATUS.md is read once for both rules" "$(cat "$d/calls.log")"; fi
+
+d=$(f27_case f27-status-changed-stale "PBI-1.73 is next." PBI-1.73)
+set_files_both "$d"
+expect_refused "a PR that changes STATUS.md and leaves the Next step naming the entry is refused" "$d" "still names"
+if [ "$(error_lines)" = 1 ] && ! has "$err" "Last update"; then ok "the Last update rule and this rule are separate: a good Last update gives no reason"; else bad "the Last update rule and this rule are separate: a good Last update gives no reason" "$err"; fi
+
+d=$(f27_case f27-both-rules "PBI-1.73 is next." PBI-1.73)
+set_files_both "$d"
+set_status_text "$d" $'# Status\n\nLast update: 2026-12-06\n\n## Next step\nPBI-1.73 is next.\n'
+expect_refused "a stale Last update and a stale Next step are two reasons" "$d" "still names"
+if [ "$(error_lines)" = 2 ] && has "$err" "Last update"; then ok "both reasons are given"; else bad "both reasons are given (error lines $(error_lines))" "$err"; fi
+
+d=$(f27_case f27-status-changed-unreadable "PBI-1.73 is next." PBI-1.73)
+set_files_both "$d"
+: >"$d/status-error"
+expect_refused "a PR that changes STATUS.md that cannot be read refuses" "$d" "cannot read STATUS.md"
+if [ "$(error_lines)" = 1 ]; then ok "one unreadable STATUS.md is one reason, not one for each rule"; else bad "one unreadable STATUS.md is one reason, not one for each rule (error lines $(error_lines))" "$err"; fi
+
+d=$(f27_case f27-status-changed-missing "PBI-1.73 is next." PBI-1.73)
+set_files_both "$d"
+: >"$d/status-fails"
+expect_refused "a PR that changes STATUS.md that is not at the head is still refused by the Last update rule" "$d" "cannot read STATUS.md"
+
 # ---------- F26 (PBI-1.102): a conflict merge that the PR does not state is refused (P-2 § 7 (3)) ----------
 
 MERGE_SHORT='f0000aa'
@@ -2161,6 +2457,26 @@ d=$(new_case check-status-stale)
 set_files "$d" STATUS.md
 set_status "$d" 'Last update: 2026-12-06'
 expect_check "--check refuses a STATUS.md with a stale Last update" "$d" 1 failure "Last update"
+
+d=$(f27_case check-f27-stale "PBI-1.79 to PBI-1.84 in docs/BACKLOG.md." PBI-1.73 PBI-1.82)
+expect_check "--check refuses a done entry that the Next step still names" "$d" 1 failure "still names"
+read -r st sha desc <<<"$out"
+if [[ "$desc" == "1 reason: the Next step of STATUS.md still names PBI-1.82"* ]]; then ok "the lock description holds the Next step reason"; else bad "the lock description holds the Next step reason" "$out"; fi
+
+d=$(f27_case check-f27-clean "PBI-1.100 in docs/BACKLOG.md." PBI-1.73 PBI-1.82)
+expect_check "--check passes a done entry that the Next step does not name" "$d" 0 success ""
+
+d=$(f27_case check-f27-no-patch "PBI-1.100 in docs/BACKLOG.md." PBI-1.73)
+printf '[{"filename":"docs/BACKLOG-DONE.md","status":"modified"}]\n' >"$d/files-1.json"
+expect_check "--check refuses a docs/BACKLOG-DONE.md whose patch is left out" "$d" 1 failure "cannot be read"
+
+d=$(f27_case check-f27-status-unreadable "PBI-1.73 is next." PBI-1.73)
+: >"$d/status-error"
+expect_check "--check refuses a STATUS.md that cannot be read when an entry is marked done" "$d" 1 failure "cannot read STATUS.md"
+
+d=$(f27_case check-f27-status-missing "PBI-1.73 is next." PBI-1.73)
+: >"$d/status-fails"
+expect_check "--check does not refuse a head with no STATUS.md" "$d" 0 success ""
 
 d=$(new_case check-author-comment)
 set_comments_by "$d" 'Merging now.' '2026-12-07T10:20:00Z' author-a
