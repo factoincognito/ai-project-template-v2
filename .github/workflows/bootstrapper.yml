@@ -19,7 +19,8 @@
 # - Every pull request to main: run the build.sh / publish.sh tests and
 #   the tests of the shared test-first check
 #   (tools/test-require-test-change.sh), of the STATUS.md format check
-#   (tools/test-check-status.sh) and of the Rules edition check
+#   (tools/test-check-status.sh), of the backlog slip check
+#   (tools/test-check-backlog-slips.sh) and of the Rules edition check
 #   (tools/test-check-rules-edition.sh), of the merge script
 #   (tools/test-merge-pr.sh), of the PR description check
 #   (tools/test-pr-description-check.sh; PBI-1.90) and of the branch update
@@ -145,6 +146,8 @@ jobs:
         run: bash bootstrap/coverage.sh run "$RUNNER_TEMP/coverage-results" require-test-change tools/test-require-test-change.sh
       - name: Test the STATUS.md format check
         run: bash bootstrap/coverage.sh run "$RUNNER_TEMP/coverage-results" check-status tools/test-check-status.sh
+      - name: Test the backlog slip check
+        run: bash bootstrap/coverage.sh run "$RUNNER_TEMP/coverage-results" check-backlog-slips tools/test-check-backlog-slips.sh
       - name: Test the Rules edition check
         run: bash bootstrap/coverage.sh run "$RUNNER_TEMP/coverage-results" check-rules-edition tools/test-check-rules-edition.sh
       - name: Test e2e-check.sh
@@ -339,7 +342,7 @@ jobs:
         # Also when the download failed: the gate then names what is
         # missing. Not when the tests were skipped.
         if: always() && needs.changes.outputs.needed == 'true'
-        run: bash bootstrap/coverage.sh gate 80 coverage-results build-and-publish require-test-change check-status check-rules-edition e2e-check merge-pr pr-description-check merge-main bootstrap-project-1-of-4 bootstrap-project-2-of-4 bootstrap-project-3-of-4 bootstrap-project-4-of-4
+        run: bash bootstrap/coverage.sh gate 80 coverage-results build-and-publish require-test-change check-status check-backlog-slips check-rules-edition e2e-check merge-pr pr-description-check merge-main bootstrap-project-1-of-4 bootstrap-project-2-of-4 bootstrap-project-3-of-4 bootstrap-project-4-of-4
 
   packs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')

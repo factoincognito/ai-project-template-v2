@@ -1568,7 +1568,7 @@ test_not_read_list_holds_only_tracked_files_and_every_test_job_deletes_them() {
   # listed file it read would only show there. It reads none (measured).
   for j in $(wf_jobs_running bootstrap/test.sh) $(wf_jobs_running tools/test-require-test-change.sh) \
     $(wf_jobs_running bootstrap/test-e2e-check.sh) $(wf_jobs_running tools/test-check-status.sh) \
-    $(wf_jobs_running tools/test-check-rules-edition.sh) $(wf_jobs_running tools/test-merge-pr.sh) \
+    $(wf_jobs_running tools/test-check-backlog-slips.sh) $(wf_jobs_running tools/test-check-rules-edition.sh) $(wf_jobs_running tools/test-merge-pr.sh) \
     $(wf_jobs_running tools/test-pr-description-check.sh) $(wf_jobs_running tools/test-merge-main.sh) \
     "$(matrix_job)"; do
     job="$(wf_job "$j")"
@@ -2750,7 +2750,7 @@ test_workflow_scripts_test_runs_every_suite_under_coverage_and_uploads_the_resul
   job="$(wf_job scripts-test)"
   runs="$(wf_coverage_runs scripts-test)"
   for s in bootstrap/test.sh tools/test-require-test-change.sh tools/test-check-status.sh \
-    tools/test-check-rules-edition.sh bootstrap/test-e2e-check.sh \
+    tools/test-check-backlog-slips.sh tools/test-check-rules-edition.sh bootstrap/test-e2e-check.sh \
     tools/test-merge-pr.sh tools/test-pr-description-check.sh tools/test-merge-main.sh; do
     [ "$(awk -v s="$s" '$2 == s' <<<"$runs" | grep -c .)" = 1 ] || {
       printf '%s\n' "$runs" >&2
@@ -3626,6 +3626,16 @@ test_workflow_bootstrapper_test_gates_the_check_status_tests() {
   # The STATUS.md format check runs in ci.yml's build job; its own tests
   # run in a job the required bootstrapper-test check needs.
   assert_gated tools/test-check-status.sh
+}
+
+test_workflow_bootstrapper_test_gates_the_check_backlog_slips_tests() {
+  # The backlog slip check (Process P-8 § 7 (4)) runs in ci.yml's build job,
+  # on docs/BACKLOG.md, which the test jobs delete; its own tests run in a
+  # job the required bootstrapper-test check needs, and its lines count in
+  # the coverage gate.
+  [ -f "$REPO/tools/test-check-backlog-slips.sh" ] || die "no tools/test-check-backlog-slips.sh"
+  [ -f "$REPO/tools/check-backlog-slips.sh" ] || die "no tools/check-backlog-slips.sh"
+  assert_gated tools/test-check-backlog-slips.sh
 }
 
 test_workflow_bootstrapper_test_gates_the_rules_edition_check_tests() {
