@@ -1,4 +1,4 @@
-2026-12-23-20d1220
+2026-12-23-e7a9e23
 953acc753bd85f9cc94ff843c6f2cefc07f4853a30a6db0e1fb953166c2d2ff5  RULES.md
 4ad72e0ca38dd38cd8e9c21b62f5530fe11291d8cef1d8fef111bf77e52789b7  policies/third-party-ip.md
 c68c541634676f253e4902c4b3513dc527cd99607e9251068e4b925f774fff3b  processes/P-1-session-startup.md
@@ -7,7 +7,7 @@ fc0bcd573766dca8a3f9d83790e1f97d47a628eca823c41bb3a4d8a12ce05d2d  processes/P-10
 66cf8c66dfce50724b95ddeb12bf1f578677d54f75af391a55a0f04636d8eed2  processes/P-2-change-flow.md
 3486e4d061459e6e821a1a7b9c83a7dfc85c75f522f25b53d24ad7ac38adbc17  processes/P-3-review.md
 41817a35a0106a5a90cf861305a6d1eed6e3f4b4ac437f967e0dccc3762ea85e  processes/P-4-merge.md
-6dd3fcb7340f01685e2d7af08640a7a00146a70fd19c27a216b9d9d0e19ef291  processes/P-5-refusals.md
+b6bb35c1e201194dfc68103f038b1a17a6f74eae0065e504fdc1be05f9fadbb2  processes/P-5-refusals.md
 18c11493141e014348842060e5e3b3fedc709b9f09924b3781e8f998c2b5ad13  processes/P-7-sign-off.md
 808145050ed4daab7233342b325b1a891c07ec9d171c481cba220ea5f248c9c6  processes/P-8-session-end.md
 ea1098ecfd309b068525af1537d39c54211588f81ede8fec5781ecb107a5006a  processes/P-9-records.md
