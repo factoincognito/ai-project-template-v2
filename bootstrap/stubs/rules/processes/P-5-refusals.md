@@ -33,3 +33,4 @@ P-5 § 7 Avoidable prompts
 (d) a step the check may stop for runs as a command of its own.
 (2) When the check stops for the product owner's approval of a step all the same, the session records it as P-5 § 3 (2) records a refusal: the command, the cause it can see, or infers and marks as inferred, and whether the step was needed.
 (3) A prompt that starts or resumes an agent states (1) as limits on the agent's own commands.
+(6) These are no slips against (1): steps joined in one command with `&&`, `;` or a pipe, where the check has no cause to stop for any of them; a `--jq` filter with keys or labels of its own; a glob in a path or a pathspec that matches no path (1)(a) rules out; and, in a command that no agent runs, an `echo` or `printf` that prints a label to the terminal. An agent uses no `echo` and no `printf`, not for a label either.
