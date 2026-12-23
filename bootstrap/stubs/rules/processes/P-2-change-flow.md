@@ -13,7 +13,7 @@ P-2 § 2 Commits
 (4) The session that merges sets the squash commit title to the PR title followed by ` (#<number>)`, and first corrects a PR title that does not follow (3). No CI check enforces this.
 
 P-2 § 3 The PR
-(1) A PR description says what changes, why, how it was tested, and what the reviewer should look at closely.
+(1) A PR description says what changes, why, how it was tested, and what the reviewer should look at closely. The description of a records PR, one that changes only files without a review gate (§ 28 (1) (c)), says what changes, why, and which session it is of; it need not have the other two parts.
 (2) The description of a PR that changes code also holds a test coverage narrative table (behaviour under test, test name, what it asserts), one row per non-trivial behaviour, error-path and recovery rows mandatory, and the red run required by § 30 (3).
 (3) Where GraphQL is refused, PRs are opened, read and changed through the REST API (`gh api`), not `gh pr`.
 
