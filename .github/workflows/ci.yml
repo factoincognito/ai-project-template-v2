@@ -8,16 +8,13 @@
 # (scripts, workflows, pack files, the shipped dotfiles, and the lint and
 # coverage configurations .shellcheckrc and .simplecov) without changing
 # a test fails. Patterns: see the --code, --test and --ignore flags below.
-# Its second step checks that STATUS.md and the shipped stub keep the
-# headings the product owner's overview reads (tools/check-status.sh); it
-# runs here, not in the Bootstrapper workflow's test jobs, because those
-# skip a change that touches only STATUS.md (bootstrap/not-read-by-tests.txt).
-# Both checks' own tests run in a job that the required bootstrapper-test
-# check needs (.github/workflows/bootstrapper.yml). Its third step checks
+# The check's own tests run in a job that the required bootstrapper-test
+# check needs (.github/workflows/bootstrapper.yml). The next step checks
 # that this file and packs.yml run on pull requests and on pushes to main
 # only (tools/test-ci-triggers.sh, PBI-1.25 part 2): a push trigger on every
-# branch runs them twice for each push to a pull request branch.
-# Its fourth step checks the Rules edition the template ships in
+# branch runs them twice for each push to a pull request branch. Two steps
+# test lock.yml (tools/test-lock-workflow.sh, tools/test-lock-run.sh).
+# Then a step checks the Rules edition the template ships in
 # bootstrap/stubs/rules (.github/scripts/check-rules-edition.sh, template
 # mode): every file is the one its EDITION lists, and a pull request that
 # changes the folder changes nothing else. While no edition is taken the
@@ -28,13 +25,13 @@
 # script: other files may change with it). The product office generates that
 # copy too (RULES.md L § 14 (8)), and the test-first check and the lint and
 # format steps leave it out.
-# Its fifth step lints the template's own scripts (every script in
+# The lint step checks the template's own scripts (every script in
 # bootstrap/, tools/ and .github/scripts/, the tests included) with
 # shellcheck 0.11.0 and fails on any finding (PBI-1.41 part (a)); what is
 # turned off, and why, is in .shellcheckrc. shellcheck is the official
 # release archive, its SHA-256 checked before it is unpacked; it is a CI
 # and local tool only, never copied into the repository or shipped.
-# Its sixth step checks the format of the same scripts with shfmt 3.14.1
+# The format step checks the format of the same scripts with shfmt 3.14.1
 # (`shfmt -i 2 -ci -d`) and fails on any difference, and on an empty
 # selection (PBI-1.41 part (b)). shfmt is the official Linux amd64 release
 # binary, its SHA-256 checked before it is run; like shellcheck, it is
@@ -42,12 +39,10 @@
 # The lint and format steps set no shell: of their own, and each script
 # starts with `set -euo pipefail`, so a wrong hash or version stops it
 # whatever shell runs it (PBI-1.41 follow-up (4)).
-# The step after the STATUS.md one checks that every open entry of
-# docs/BACKLOG.md whose measure is not made or only persisted carries a due
-# date (tools/check-backlog-slips.sh, Process P-8 § 7 (4)). It runs here, not
-# in the Bootstrapper workflow's test jobs, for the same reason as the
-# STATUS.md check: those jobs delete docs/BACKLOG.md before their suites run
-# (bootstrap/not-read-by-tests.txt). Its tests run in the Bootstrapper workflow.
+# The form of STATUS.md and the due dates of open slip entries in
+# docs/BACKLOG.md are not checked here: the merge script judges both (Process
+# P-4 § 2 (6)), and so does the lock. The form of the shipped STATUS.md stub is
+# pinned in bootstrap/test.sh.
 name: CI
 
 on:
@@ -66,10 +61,6 @@ jobs:
           fetch-depth: 0
       - name: Require a test change with a code change
         run: bash .github/scripts/require-test-change.sh --code '*.sh' 'bootstrap/*' 'tools/*' '.github/workflows/*' '.github/scripts/*' 'languages/*' '.gitattributes' '.gitignore' '.shellcheckrc' '.simplecov' --test 'bootstrap/test.sh' 'bootstrap/test-*.sh' 'tools/test-*.sh' 'languages/*.test.ts' 'languages/*.test.tsx' 'languages/*.spec.ts' 'languages/*.spec.tsx' 'languages/*__tests__/*' 'languages/*/src/tests/*' 'languages/*/starter/tests/*' 'languages/*/test_*.py' 'languages/*.e2e.ts' --ignore '*.md' 'bootstrap/stubs/licenses/*' 'bootstrap/stubs/rules/*' '.github/lock/*'
-      - name: Check the STATUS.md format
-        run: bash tools/check-status.sh
-      - name: Check that an open slip entry of the backlog has a due date
-        run: bash tools/check-backlog-slips.sh
       - name: Check the triggers of ci.yml and packs.yml
         run: bash tools/test-ci-triggers.sh
       - name: Check the wiring of lock.yml
