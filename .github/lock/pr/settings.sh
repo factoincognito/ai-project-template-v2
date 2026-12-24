@@ -10,7 +10,7 @@
 #                    check run passes, while a run that is there must still be green
 #   may_skip         the check runs that may end as skipped; any other skipped run refuses
 #   ignore_checks    the check runs that do not count
-#   ci_verdict       null. A CI verdict in place of Crog's (vizi) is built when vizi moves in
+#   ci_verdict       null. No CI verdict counts in place of Crog's; vizi's CI reviewer: PO-242
 #   ungated_paths    patterns of the files that need no review (RULES.md § 28 (1) (c))
 #   code_paths, not_code_paths   patterns of the files that make a PR a code PR, and the
 #                    exceptions among them
