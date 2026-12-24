@@ -820,7 +820,7 @@ done
 # Paths that are not on the list, alone, with a prose description
 for p in docs/a.md docs/BACKLOG.md memory/decisions.md STATUS.md CHANGELOG.md THIRD-PARTY-NOTICES.md README.md RULES.md \
   tools/notes.md languages/web/README.md bootstrap/stubs/licenses/NOTICE bootstrap/stubs/rules/RULES.md bootstrap/stubs/rules/EDITION bootstrap/stubs/rules/x.sh \
-  .github/PULL_REQUEST_TEMPLATE.md docs/design/x.md fixtures/a.txt legacy/a.js; do
+  .github/lock/EDITION .github/lock/pr/merge-pr.sh .github/PULL_REQUEST_TEMPLATE.md docs/design/x.md fixtures/a.txt legacy/a.js; do
   r=$(new_repo "prose-$(printf '%s' "$p" | tr '/.' '__')" "$p")
   ok_case "the path $p needs no coverage or red run" "$r" "$GOOD_PROSE"
 done

@@ -72,6 +72,7 @@ IGNORE_PATHS=(
   '*.md'
   'bootstrap/stubs/licenses/*'
   'bootstrap/stubs/rules/*'
+  '.github/lock/*'
 )
 # A Rules edition PR (RULES.md L § 8): its branch and title have these forms and every path it
 # changes is under EDITION_PATH. Its description needs the session link and ID and nothing else
