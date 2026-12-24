@@ -697,8 +697,9 @@ changed() {
 # that GitHub leaves out, as it does for a large change, refuses; a file that is only renamed has none. The IDs of the Next step (the
 # section from its heading to the next "## " heading or the end of the file) are read one by one and
 # as ranges of one prefix and phase ("PBI-1.79 to PBI-1.84", compared by number and never expanded);
-# a range with a reversed end or ends in two phases names its two IDs only. A head with no STATUS.md,
-# or one with no Next step, is not judged; a STATUS.md that cannot be read refuses.
+# a range with a reversed end or ends in two phases names its two IDs only. An ID may end in one small
+# letter: PBI-3.3a is another entry than PBI-3.3, and comes after it in a range. A head with no
+# STATUS.md, or one with no Next step, is not judged; a STATUS.md that cannot be read refuses.
 #
 # The backlog: a PR that changes it leaves no open entry with a measure that is not made and no due
 # date in its notes (P-8 § 7 (4), check_backlog_slips.py). A backlog that is gone is not judged.
@@ -712,7 +713,7 @@ judge_records() {
   # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
   local marked_prog='
     def entries($sign):
-      map(select(startswith($sign)) | .[1:] | capture("^- \\*\\*\\[DONE\\] (?<id>(" + $prefixes + ")-([A-Za-z0-9]+\\.)?[0-9]+)\\*\\*") | .id);
+      map(select(startswith($sign)) | .[1:] | capture("^- \\*\\*\\[DONE\\] (?<id>(" + $prefixes + ")-([A-Za-z0-9]+\\.)?[0-9]+[a-z]?)\\*\\*") | .id);
     [.[] | select(.filename == $done_file or .filename == $backlog) | .patch // "" | split("\n")] | add // []
     | . as $l
     | ($l | entries("-")) as $gone
@@ -762,10 +763,11 @@ judge_records() {
     elif [ "$status_got" = ok ]; then
       # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
       local named_prog='
-        def id($x; $p; $n): "(?<" + $x + ">" + $prefixes + ")-((?<" + $p + ">[A-Za-z0-9]+)\\.)?(?<" + $n + ">[0-9]+)";
-        def ids: [capture("(?<![A-Za-z0-9])" + id("x"; "p"; "n"); "g") | {x, p, n: (.n | tonumber)}];
+        def id($x; $p; $n): "(?<" + $x + ">" + $prefixes + ")-((?<" + $p + ">[A-Za-z0-9]+)\\.)?(?<" + $n + ">[0-9]+([a-z]\\b)?)";
+        def order: capture("^(?<digits>[0-9]+)(?<letter>[a-z]?)$") | [(.digits | tonumber), .letter];
+        def ids: [capture("(?<![A-Za-z0-9])" + id("x"; "p"; "n"); "g") | {x, p, n: (.n | order)}];
         def ranges: [capture("(?<![A-Za-z0-9])" + id("x"; "p"; "a") + "\\s+to\\s+" + id("y"; "q"; "b"); "g")
-          | select(.x == .y and .p == .q) | {x, p, a: (.a | tonumber), b: (.b | tonumber)}];
+          | select(.x == .y and .p == .q) | {x, p, a: (.a | order), b: (.b | order)}];
         ($text | split("\n") | map(rtrimstr("\r"))) as $lines
         | (first(range(0; $lines | length) | select($lines[.] | test("^## Next step[ \t]*$"))) // null) as $i
         | if $i == null then empty
@@ -777,7 +779,7 @@ judge_records() {
             | ($section | ranges) as $spans
             | $marked[]
             | . as $id
-            | ($id | capture("^" + id("x"; "p"; "n") + "$") | {x, p, n: (.n | tonumber)}) as $e
+            | ($id | capture("^" + id("x"; "p"; "n") + "$") | {x, p, n: (.n | order)}) as $e
             | select(($singles | any(. == $e)) or ($spans | any(.x == $e.x and .p == $e.p and .a <= $e.n and $e.n <= .b)))
           end'
       if ! named="$(jq -n -r --arg prefixes "$prefixes" --arg text "$status_text" --argjson marked "$marked" "$named_prog" 2>&1)"; then
