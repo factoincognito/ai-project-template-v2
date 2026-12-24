@@ -16,11 +16,10 @@ LOCK="$WF_DIR/lock.yml"
 FAILED=0
 pass=0
 
-# the workflows whose runs make the checks of a head (build, bootstrapper-test, description) and
-# the packs; the lock is set again when one of them completes
+# the workflows whose runs make the checks of a head (build, bootstrapper-test) and the packs; the
+# lock is set again when one of them completes
 EXPECTED_WORKFLOWS="Bootstrapper
 CI
-PR description
 Packs"
 
 # on_block <file>: the lines of the top-level `on:` block, comments out.

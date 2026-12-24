@@ -1567,9 +1567,7 @@ test_not_read_list_holds_only_tracked_files_and_every_test_job_deletes_them() {
   # change: it runs on every pull request, so it is not skipped, and a
   # listed file it read would only show there. It reads none (measured).
   for j in $(wf_jobs_running bootstrap/test.sh) $(wf_jobs_running tools/test-require-test-change.sh) \
-    $(wf_jobs_running bootstrap/test-e2e-check.sh) $(wf_jobs_running tools/test-check-status.sh) \
-    $(wf_jobs_running tools/test-check-backlog-slips.sh) $(wf_jobs_running tools/test-check-rules-edition.sh) $(wf_jobs_running tools/test-merge-pr.sh) \
-    $(wf_jobs_running tools/test-pr-description-check.sh) $(wf_jobs_running tools/test-merge-main.sh) \
+    $(wf_jobs_running bootstrap/test-e2e-check.sh) $(wf_jobs_running tools/test-check-rules-edition.sh) \
     "$(matrix_job)"; do
     job="$(wf_job "$j")"
     grep -qxF '        run: bash bootstrap/changed-inputs.sh remove' <<<"$job" ||
@@ -2749,9 +2747,8 @@ test_workflow_scripts_test_runs_every_suite_under_coverage_and_uploads_the_resul
   local job runs s install first
   job="$(wf_job scripts-test)"
   runs="$(wf_coverage_runs scripts-test)"
-  for s in bootstrap/test.sh tools/test-require-test-change.sh tools/test-check-status.sh \
-    tools/test-check-backlog-slips.sh tools/test-check-rules-edition.sh bootstrap/test-e2e-check.sh \
-    tools/test-merge-pr.sh tools/test-pr-description-check.sh tools/test-merge-main.sh; do
+  for s in bootstrap/test.sh tools/test-require-test-change.sh tools/test-check-rules-edition.sh \
+    bootstrap/test-e2e-check.sh; do
     [ "$(awk -v s="$s" '$2 == s' <<<"$runs" | grep -c .)" = 1 ] || {
       printf '%s\n' "$runs" >&2
       die "scripts-test does not run $s under coverage, once"
@@ -3622,22 +3619,6 @@ test_workflow_bootstrapper_test_gates_the_require_test_change_tests() {
   assert_gated tools/test-require-test-change.sh
 }
 
-test_workflow_bootstrapper_test_gates_the_check_status_tests() {
-  # The STATUS.md format check runs in ci.yml's build job; its own tests
-  # run in a job the required bootstrapper-test check needs.
-  assert_gated tools/test-check-status.sh
-}
-
-test_workflow_bootstrapper_test_gates_the_check_backlog_slips_tests() {
-  # The backlog slip check (Process P-8 § 7 (4)) runs in ci.yml's build job,
-  # on docs/BACKLOG.md, which the test jobs delete; its own tests run in a
-  # job the required bootstrapper-test check needs, and its lines count in
-  # the coverage gate.
-  [ -f "$REPO/tools/test-check-backlog-slips.sh" ] || die "no tools/test-check-backlog-slips.sh"
-  [ -f "$REPO/tools/check-backlog-slips.sh" ] || die "no tools/check-backlog-slips.sh"
-  assert_gated tools/test-check-backlog-slips.sh
-}
-
 test_workflow_bootstrapper_test_gates_the_rules_edition_check_tests() {
   # The Rules edition check runs in ci.yml's build job; its own tests run
   # in a job the required bootstrapper-test check needs.
@@ -3645,31 +3626,17 @@ test_workflow_bootstrapper_test_gates_the_rules_edition_check_tests() {
   assert_gated tools/test-check-rules-edition.sh
 }
 
-test_workflow_bootstrapper_test_gates_the_merge_script_tests() {
-  # The merge script (RULES.md L § 14, PBI-1.90) is mandatory for every
-  # merge here: its own tests run in a job the required bootstrapper-test
-  # check needs, and its lines count in the coverage gate.
-  [ -f "$REPO/tools/test-merge-pr.sh" ] || die "no tools/test-merge-pr.sh"
-  [ -f "$REPO/.github/scripts/merge-pr.sh" ] || die "no .github/scripts/merge-pr.sh"
-  assert_gated tools/test-merge-pr.sh
-}
-
-test_workflow_bootstrapper_test_gates_the_pr_description_check_tests() {
-  # The description check (PBI-1.90) runs in pr-description.yml; its own
-  # tests run in a job the required bootstrapper-test check needs.
-  [ -f "$REPO/tools/test-pr-description-check.sh" ] || die "no tools/test-pr-description-check.sh"
-  [ -f "$REPO/.github/scripts/pr-description-check.sh" ] || die "no .github/scripts/pr-description-check.sh"
-  assert_gated tools/test-pr-description-check.sh
-}
-
-test_workflow_bootstrapper_test_gates_the_branch_update_script_tests() {
-  # The branch update script (RULES.md L § 14 (4), PBI-1.92) puts the
-  # session's trailers on the merge of main into a branch: its own tests
-  # run in a job the required bootstrapper-test check needs, and its lines
-  # count in the coverage gate.
-  [ -f "$REPO/tools/test-merge-main.sh" ] || die "no tools/test-merge-main.sh"
-  [ -f "$REPO/tools/merge-main.sh" ] || die "no tools/merge-main.sh"
-  assert_gated tools/test-merge-main.sh
+test_the_only_copy_of_the_merge_tools_is_the_one_the_lock_runs() {
+  # The merge script, the checks it runs and the branch update script are
+  # the product office's. The copy in .github/lock/ is generated there
+  # (RULES.md L § 14 (8)); one anywhere else would be a second set of rules.
+  local hits
+  hits="$(git -C "$REPO" ls-files | grep -E '(^|/)(merge-pr|merge-main|pr-description-check|check-status|check[-_]backlog[-_]slips)[.](sh|py)$' |
+    grep -v '^[.]github/lock/' || true)"
+  [ -z "$hits" ] || {
+    printf '%s\n' "$hits" >&2
+    die "a second copy of the merge tools (listed above)"
+  }
 }
 
 test_workflow_bootstrapper_test_gates_the_bootstrap_project_tests() {
@@ -4604,8 +4571,7 @@ test_no_grep_q_at_the_end_of_a_pipe() {
     die "with its output to /dev/null, grep stopped reading at the first match: the /dev/null form is not safe"
   for f in bootstrap/test.sh bootstrap/test-bootstrap-project.sh bootstrap/test-e2e-check.sh \
     tools/test-layout-pack.sh bootstrap/check-shards.sh bootstrap/e2e-check.sh \
-    tools/test-require-test-change.sh tools/check-status.sh tools/test-check-status.sh \
-    .github/scripts/check-rules-edition.sh tools/test-check-rules-edition.sh; do
+    tools/test-require-test-change.sh .github/scripts/check-rules-edition.sh tools/test-check-rules-edition.sh; do
     [ -f "$REPO/$f" ] || die "no $f"
     grep -q 'pipefail' "$REPO/$f" || die "$f no longer sets pipefail; update this test"
     grep -nvE '^[[:space:]]*#' "$REPO/$f" >"$code" || true

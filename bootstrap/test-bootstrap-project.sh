@@ -18797,8 +18797,8 @@ test_a_project_without_its_pack_folder_is_reported_as_a_broken_bootstrapper() {
 }
 
 test_shipped_pr_template_has_the_parts_the_description_check_demands() {
-  # PBI-1.91: the PR template a bootstrapped project gets has a heading for each part that
-  # .github/scripts/pr-description-check.sh asks of a PR, and ends with the session line.
+  # PBI-1.91: the PR template a bootstrapped project gets has a heading for each part that Process
+  # P-2 § 3 asks of a PR, and ends with the session line.
   local f h last
   built_bootstrapper
   f="$BUILT/.github/PULL_REQUEST_TEMPLATE.md"
