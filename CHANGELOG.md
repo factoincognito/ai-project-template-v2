@@ -16,6 +16,7 @@ A bootstrapped project records the tag it was built from.
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- The template's own merge script, PR description check, `STATUS.md` and slip entry checks and branch update script are removed, with their tests and the workflow `pr-description.yml`: the product office's tool set judges and merges the pull requests here. Of `RULES.md` L § 14 the lock stays, and what the merge script asks of a Rules edition pull request is L § 8 (4) (product office PO-242, #635)
 - `.github/workflows/lock.yml` runs the merge script that sessions merge with, from a copy in `.github/lock/` that the product office generates, in place of the template's own; the `build` job checks the copy against its `EDITION` (`RULES.md` L § 14 (5) and (8), product office PO-242, #634)
 - Backlog: the conditions of the conditional accept, PBI-1.100 to PBI-1.104, extended from 2026-12-28 to 2027-02-01, in `STATUS.md` too, and the lines of the Rules edition PRs #620 to #631 added (#632)
 - Rules edition `2026-12-24-8ea1e13` taken (PR #631)
