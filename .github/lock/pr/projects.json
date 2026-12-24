@@ -21,8 +21,7 @@
       "docs/NEXT_SESSION.md",
       "STATUS.md",
       "CHANGELOG.md",
-      "memory/*.md",
-      ".github/lock/*"
+      "memory/*.md"
     ],
     "code_paths": [
       "bootstrap/*",

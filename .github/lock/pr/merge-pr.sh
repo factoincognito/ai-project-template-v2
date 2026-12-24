@@ -575,7 +575,8 @@ if [ "$pr_ok" = 1 ] && [ "${edition:-0}" = 0 ] && [ "$changelog_mode" != none ];
   # The merged PRs: the 100 closed PRs updated last, which holds every PR merged in a long while
   # (the changelog lists every merged PR, so an older one is not missed in practice). The updates since
   # the merge of a merged PR have moved the PRs of its time down the list: for it the list is read until
-  # it reaches back to its first commit and holds 100 PRs that had merged by its own merge.
+  # it reaches back to its first commit and holds 100 PRs that had merged by its own merge, and the 100
+  # of them that merged last are judged.
   merged_numbers=""
   closed_ok=0
   closed="$work/closed.jsonl"
@@ -606,8 +607,10 @@ if [ "$pr_ok" = 1 ] && [ "${edition:-0}" = 0 ] && [ "$changelog_mode" != none ];
     page=$((page + 1))
   done
   if [ "$closed_ok" = 1 ]; then
+    # Pages are read whole, so the list of a merged PR can hold more PRs than its merge judged.
     # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
-    merged_numbers="$(jq -rs --argjson self "$pr" --arg until "$until" 'unique_by(.number)[] | select(.merged_at != null and .number != $self and ($until == "" or .merged_at <= $until)) | "\(.number) \(.merged_at)"' "$closed")"
+    merged_numbers="$(jq -rs --argjson self "$pr" --arg until "$until" 'map(select(.merged_at != null and .number != $self and ($until == "" or .merged_at <= $until)))
+      | unique_by(.number) | sort_by(.merged_at) | .[-100:] | sort_by(.number)[] | "\(.number) \(.merged_at)"' "$closed")"
   fi
 
   if [ "$changelog_ok" = 1 ] && [ "$closed_ok" = 1 ] && [[ "$first_date" =~ $iso_re ]]; then
