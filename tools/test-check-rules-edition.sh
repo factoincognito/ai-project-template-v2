@@ -686,6 +686,18 @@ test_ci_build_runs_the_check_in_template_mode() {
     "$REPO/.github/workflows/ci.yml" || die "ci.yml does not run the check as a step"
 }
 
+# The copy of the merge script that the lock runs has an EDITION of the same
+# form (RULES.md L § 14 (8)). A pull request that takes a new copy may change
+# other files, such as CHANGELOG.md, so it is checked in project mode.
+test_the_copy_of_the_lock_passes() {
+  bash "$CHECK" "$REPO/.github/lock" >/dev/null 2>&1 || die "the copy in .github/lock fails the check"
+}
+
+test_ci_build_checks_the_copy_of_the_lock() {
+  grep -qxF '        run: bash .github/scripts/check-rules-edition.sh .github/lock' \
+    "$REPO/.github/workflows/ci.yml" || die "ci.yml does not check the copy of the lock as a step"
+}
+
 test_scripts_test_runs_these_tests() {
   # Under coverage since PBI-1.41 (c2): bootstrap/coverage.sh run
   # <folder> <name> <suite> runs it.

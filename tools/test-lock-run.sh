@@ -6,6 +6,8 @@
 # stay on a head whose new state is not known, so the block posts `pending` first and ends in an
 # error, not green, when it cannot go on.
 # Each part of the block has a self-test: a copy of the block with the part broken must be found.
+# The real script, the copy in .github/lock/ that the product office generates and tests, is run once,
+# to see that it runs in this repository with the env of the step.
 # The wiring of the workflow (triggers, permissions, checkout) is pinned by tools/test-lock-workflow.sh.
 # Usage: bash tools/test-lock-run.sh
 # Template-only: tools/ is not in bootstrap/manifest.txt. Runs in the `build` job of ci.yml.
@@ -41,7 +43,7 @@ extract_block() {
 new_case() {
   [ -z "${W:-}" ] || rm -rf -- "$W"
   W="$(mktemp -d)"
-  mkdir -p "$W/get" "$W/bin" "$W/work/.github/scripts"
+  mkdir -p "$W/get" "$W/bin" "$W/work/.github/lock/pr"
   : >"$W/posts.log"
   cat >"$W/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -86,7 +88,7 @@ if [ ! -f "$file" ] || [ "$(cat "$file")" = FAIL ]; then
 fi
 if [ -n "$jq_expr" ]; then jq -r "$jq_expr" "$file"; else cat "$file"; fi
 EOF
-  cat >"$W/work/.github/scripts/merge-pr.sh" <<'EOF'
+  cat >"$W/work/.github/lock/pr/merge-pr.sh" <<'EOF'
 #!/usr/bin/env bash
 # fake merge script: `merge-pr.sh --check PR --repo REPO`; line 1 of $FAKE/check-PR is the exit code, the rest is stdout
 case "${1:-}" in
@@ -468,6 +470,25 @@ if [ -n "$found" ]; then
 else
   echo "ok   lock.yml run block: reads, pending first, verdicts, a shared head, errors"
 fi
+
+# ---------- the real script ----------
+
+# The copy, with PR_TOOLS_COMMIT as the step sets it, finds its own files and the settings of this
+# repository: it goes as far as the first read, which fails here, and says so in the line of --check.
+# Without settings it would end with a usage error, and without PR_TOOLS_COMMIT it would print no line.
+new_case
+commit="$(sed -n -E 's/^          PR_TOOLS_COMMIT: (.*)$/\1/p' "$LOCK")"
+RC=0
+OUT="$(cd "$REPO_ROOT" && env PATH="$W/bin:$PATH" FAKE="$W" PR_TOOLS_COMMIT="$commit" \
+  bash .github/lock/pr/merge-pr.sh --check 7 --repo factoincognito/ai-project-template-v2 2>"$W/err" </dev/null)" || RC=$?
+if [ "$RC" = 1 ] && [[ "$OUT" == "failure - "*"cannot read PR #7 of factoincognito/ai-project-template-v2"* ]]; then
+  passed=$((passed + 1))
+  echo "ok   the copy in .github/lock/ runs here with the env of the step"
+else
+  echo "FAIL the copy in .github/lock/ does not run here with the env of the step (exit $RC, '$OUT'): $(head -n 3 "$W/err")" >&2
+  FAILED=1
+fi
+rm -rf -- "$W"
 
 # ---------- self-tests: each part of the block, broken ----------
 

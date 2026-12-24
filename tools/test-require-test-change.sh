@@ -823,6 +823,9 @@ test_template_stub_prose_alone_passes() { template_verdict 0 bootstrap/stubs/CHA
 # A Rules edition PR changes only bootstrap/stubs/rules/, a build output
 # whose tests are where it is built; its EDITION file has no .md ending.
 test_template_rules_edition_alone_passes() { template_verdict 0 bootstrap/stubs/rules/EDITION bootstrap/stubs/rules/RULES.md bootstrap/stubs/rules/processes/P-1-session-startup.md; }
+# The copy that the lock runs is a build output too, tested in the product office.
+test_template_copy_of_the_lock_alone_passes() { template_verdict 0 .github/lock/EDITION .github/lock/pr/merge-pr.sh .github/lock/due-dates/due.py; }
+test_template_folder_like_the_copy_of_the_lock_fails() { template_verdict 1 .github/lock-old/merge-pr.sh; }
 test_template_rules_edition_check_alone_fails() { template_verdict 1 .github/scripts/check-rules-edition.sh; }
 # One file per call: each of these is a test only because of one pattern,
 # so dropping that pattern turns the case red.
