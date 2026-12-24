@@ -1,15 +1,20 @@
 name: Lock
 
 # The lock (PBI-1.93): sets the commit status `lock` on the head of a pull request. The state is
-# the result of `.github/scripts/merge-pr.sh --check`: success when no rule of the merge is broken
+# the result of `.github/lock/pr/merge-pr.sh --check`: success when no rule of the merge is broken
 # (the rules of the script, minus the three it cannot judge before a merge; the check runs of the
-# head are judged as a merge does, the runs named `lock` and `lock-run` left out), failure when one
+# head are judged as a merge does, the run named `lock-run` left out), failure when one
 # is (the first reason and their number are the description), pending while a check run of the head
 # is not completed or a required check has no run yet. It is a commit status, not a check run: it
 # can be a required check of main without a check run of the same name being read as a run of the
 # head. It is a required check of main (RULES.md L § 7 (2)). Template-only: this file is not in
 # bootstrap/manifest.txt and never ships.
 # Its wiring is pinned by tools/test-lock-workflow.sh, the run block by tools/test-lock-run.sh.
+#
+# The script is the one that sessions merge with. It lives in the product office, a private
+# repository that a run here cannot fetch, so .github/lock/ holds a copy that the product office
+# generates (RULES.md L § 14 (8)). PR_TOOLS_COMMIT tells the script that it is a copy: without it,
+# it would fetch the product office's main and run from there.
 #
 # The job posts `pending` on the head before it runs the check, so a run that stops half way (a
 # read that fails, a check that cannot be judged, a post that fails) leaves the head pending and
@@ -69,6 +74,7 @@ jobs:
       - name: Set the status lock
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_TOOLS_COMMIT: copy
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
           EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
@@ -120,7 +126,7 @@ jobs:
           count=0
           while IFS= read -r pr; do
             rc=0
-            line="$(bash .github/scripts/merge-pr.sh --check "$pr" --repo "$REPO" </dev/null)" || rc=$?
+            line="$(bash .github/lock/pr/merge-pr.sh --check "$pr" --repo "$REPO" </dev/null)" || rc=$?
             echo "merge-pr.sh --check $pr exited $rc: $line"
             read -r state out_sha description <<<"$line"
             case "$rc:$state" in

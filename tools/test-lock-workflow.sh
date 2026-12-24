@@ -3,7 +3,8 @@
 # (PBI-1.93 (b)): its triggers, its permissions, what it checks out, where text of a user goes and
 # how its runs are queued. The workflow runs for events of a public repository on text of other
 # people (titles, comments), so a change of any of these is a change of what a stranger can do.
-# The script it runs, .github/scripts/merge-pr.sh --check, is tested in tools/test-merge-pr.sh.
+# The script it runs, .github/lock/pr/merge-pr.sh --check, is a copy that the product office generates
+# (RULES.md L § 14 (8)); its tests are there. That it runs here is tested in tools/test-lock-run.sh.
 # Each pin has a self-test: a copy of the workflow with the pin broken must be found.
 # Usage: bash tools/test-lock-workflow.sh
 # Template-only: tools/ is not in bootstrap/manifest.txt. Runs in the `build` job of ci.yml.
@@ -139,7 +140,8 @@ problems() {
 
   # the job: one job, lock-run (its check run is left out by merge-pr.sh; the status is `lock`), the script of main, the status context
   [ "$(awk '/^jobs:/ { j = 1; next } j && /^  [A-Za-z0-9_-]+:/ { print }' "$f" | tr -d ' :\n')" = "lock-run" ] || echo "the only job is not named lock-run"
-  has_code -qE 'bash \.github/scripts/merge-pr\.sh --check ' || echo "the job does not run .github/scripts/merge-pr.sh --check"
+  has_code -qE 'bash \.github/lock/pr/merge-pr\.sh --check ' || echo "the job does not run .github/lock/pr/merge-pr.sh --check"
+  has_code -qE '^[[:space:]]+PR_TOOLS_COMMIT:[[:space:]]*[A-Za-z0-9]' || echo "PR_TOOLS_COMMIT is not set, so the copy would look for the product office's main"
   has_code -qE '(-f|-F)[[:space:]]+context=lock([[:space:]]|$)' || echo "the job does not post the status context lock"
   has_code -qE 'repos/\$REPO/statuses/' || echo "the job does not post to the statuses endpoint"
   if has_code -qE 'pr-description-check|checkout.*head|git (checkout|fetch|merge)'; then
@@ -232,6 +234,8 @@ if [ -f "$LOCK" ]; then
   mutate "a comment body in a run block" 's/^(          set -euo pipefail)/\1\n          echo "${{ github.event.comment.body }}"/'
   mutate "the job renamed" 's/^  lock-run:/  lock:/'
   mutate "the script not run" 's/merge-pr\.sh --check/merge-pr.sh --dry-run/'
+  mutate "another script run" 's#\.github/lock/pr/merge-pr#.github/scripts/merge-pr#'
+  mutate "the copy not told that it is one" '/PR_TOOLS_COMMIT:/d'
   mutate "the status context renamed" 's/context=lock/context=locked/'
   mutate "the pending status not posted" 's/post_status "\$sha" pending/post_status "$sha" success/'
   mutate "the guard for a default branch without --check back" 's/^(          set -euo pipefail)/\1\n          echo "has no --check yet"/'

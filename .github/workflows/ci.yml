@@ -23,6 +23,11 @@
 # changes the folder changes nothing else. While no edition is taken the
 # folder is absent and there is nothing to check. The folder is ignored by
 # the test-first check: it is a build output, tested where it is built.
+# The step after it checks .github/lock/, the copy of the merge script that
+# lock.yml runs, against its own EDITION in the same way (project mode of the
+# script: other files may change with it). The product office generates that
+# copy too (RULES.md L § 14 (8)), and the test-first check and the lint and
+# format steps leave it out.
 # Its fifth step lints the template's own scripts (every script in
 # bootstrap/, tools/ and .github/scripts/, the tests included) with
 # shellcheck 0.11.0 and fails on any finding (PBI-1.41 part (a)); what is
@@ -60,7 +65,7 @@ jobs:
           # Full history, so the base branch is there to compare with.
           fetch-depth: 0
       - name: Require a test change with a code change
-        run: bash .github/scripts/require-test-change.sh --code '*.sh' 'bootstrap/*' 'tools/*' '.github/workflows/*' '.github/scripts/*' 'languages/*' '.gitattributes' '.gitignore' '.shellcheckrc' '.simplecov' --test 'bootstrap/test.sh' 'bootstrap/test-*.sh' 'tools/test-*.sh' 'languages/*.test.ts' 'languages/*.test.tsx' 'languages/*.spec.ts' 'languages/*.spec.tsx' 'languages/*__tests__/*' 'languages/*/src/tests/*' 'languages/*/starter/tests/*' 'languages/*/test_*.py' 'languages/*.e2e.ts' --ignore '*.md' 'bootstrap/stubs/licenses/*' 'bootstrap/stubs/rules/*'
+        run: bash .github/scripts/require-test-change.sh --code '*.sh' 'bootstrap/*' 'tools/*' '.github/workflows/*' '.github/scripts/*' 'languages/*' '.gitattributes' '.gitignore' '.shellcheckrc' '.simplecov' --test 'bootstrap/test.sh' 'bootstrap/test-*.sh' 'tools/test-*.sh' 'languages/*.test.ts' 'languages/*.test.tsx' 'languages/*.spec.ts' 'languages/*.spec.tsx' 'languages/*__tests__/*' 'languages/*/src/tests/*' 'languages/*/starter/tests/*' 'languages/*/test_*.py' 'languages/*.e2e.ts' --ignore '*.md' 'bootstrap/stubs/licenses/*' 'bootstrap/stubs/rules/*' '.github/lock/*'
       - name: Check the STATUS.md format
         run: bash tools/check-status.sh
       - name: Check that an open slip entry of the backlog has a due date
@@ -73,6 +78,8 @@ jobs:
         run: bash tools/test-lock-run.sh
       - name: Check the Rules edition
         run: bash .github/scripts/check-rules-edition.sh --template bootstrap/stubs/rules
+      - name: Check the copy of the merge script that the lock runs
+        run: bash .github/scripts/check-rules-edition.sh .github/lock
       - name: Lint the scripts with shellcheck
         env:
           SHELLCHECK_VERSION: 0.11.0

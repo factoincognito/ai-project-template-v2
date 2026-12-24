@@ -1,0 +1,59 @@
+{
+  "factoincognito/ai-project-template-v2": {
+    "default_branch": "main",
+    "required_checks": [
+      "build",
+      "bootstrapper-test"
+    ],
+    "may_skip": [
+      "bootstrap-project-test",
+      "scripts-test",
+      "packs",
+      "publish"
+    ],
+    "ignore_checks": [
+      "lock-run"
+    ],
+    "ci_verdict": null,
+    "ungated_paths": [
+      "docs/BACKLOG.md",
+      "docs/BACKLOG-DONE.md",
+      "docs/NEXT_SESSION.md",
+      "STATUS.md",
+      "CHANGELOG.md",
+      "memory/*.md",
+      ".github/lock/*"
+    ],
+    "code_paths": [
+      "bootstrap/*",
+      "tools/*",
+      "languages/*",
+      ".github/*",
+      ".gitattributes",
+      ".gitignore",
+      ".shellcheckrc",
+      ".simplecov",
+      "*.sh"
+    ],
+    "not_code_paths": [
+      "*.md",
+      "bootstrap/stubs/licenses/*",
+      "bootstrap/stubs/rules/*",
+      ".github/lock/*"
+    ],
+    "changelog": "named",
+    "records": [
+      {
+        "status": "STATUS.md",
+        "backlog": "docs/BACKLOG.md",
+        "done": "docs/BACKLOG-DONE.md",
+        "prefixes": [
+          "PBI"
+        ]
+      }
+    ],
+    "exempt": [
+      "rules-edition"
+    ]
+  }
+}
