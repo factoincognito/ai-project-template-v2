@@ -385,17 +385,6 @@ to fall out of a chat session.
 
 Template work that the product office's backlog held until the product owner decided, on 2026-11-08, that a project's work lives in its own backlog. Each entry names the product office entry it came from, which now points here.
 
-- **[LATER] PBI-1.99** (Claude, 2026-12-20, slips of the unattended batch of PBI-1.78 and PBI-1.97; not yet specced, reviewed or intent-approved; no decision of Adam's needed for the record, the measure needs a design; due 2026-12-28) — Two claims of the session's own in PR descriptions proved wrong (Process P-8 § 7).
-
-  1. **#600:** the coverage row said the test asserts that the comparison does not fail on an empty patch; it asserts only the verdict (a failing comparison also gives "no"). Found by the Crog review. Corrected in the description.
-  2. **#601:** the description said CI runs `bootstrap/test.sh` on the Windows and bash 3.2 legs; it runs once, on ubuntu (`scripts-test`); the legs run `bootstrap/test-bootstrap-project.sh`. Found by the Crog review. Corrected in the description. One more: the names of the four element cases of #603 said more than they assert (found by the review, fixed in a second head).
-
-  **Cause (inferred).** The sentences were written from the author's picture of the suite and the workflow, not read back from the test or the workflow file before the description was posted; each coverage row was written from what the test was meant to do.
-
-  **Measure.** Not made. A promise to take more care is none (P-8 § 7 (2) (c)). Candidates to design: a step of the PR description check (the product office's, since #635) that lists, for each "CI runs X on Y" sentence of the description, the workflow lines it rests on (no check can read the sentence, so this is a template line of "How tested" that asks for the job name and workflow line); and, for each coverage row, the quoted assertion line of the test instead of a paraphrase. Needs a spec and Adam's view on whether that check may grow.
-
-  **Done when.** A measure that works without a session remembering is on `main`, or the entry is closed with a reason.
-
 - **[LATER] PBI-1.56** (Adam, 2026-10-01; moved 2026-11-08 from the product office's PO-12) — Renew the bootstrapper's publish token `fi-bootstrap-publish` before it expires on 2027-10-02.
   Create a new token with the same permissions (Contents and Workflows, read and write, only `factoincognito/ai-project-bootstrap`), update the `BOOTSTRAP_PUSH_TOKEN` secret in this repository, and delete the old token. Adam does all three; a session cannot. A calendar reminder goes in around 2027-09-18. The setup this token belongs to is described under PBI-1.10.
 

@@ -1435,6 +1435,15 @@ Template work that the product office's backlog held until the product owner dec
 
   **Done 2026-11-30.** [#545](https://github.com/factoincognito/ai-project-template-v2/pull/545): the header of the `STATUS.md` stub says that a reference to a backlog entry, PR, commit, file or repository in the fields is a Markdown link (P-9 § 6 (7)); `test_real_build_ships_the_status_stub` pins the sentence.
 
+- **[DONE] PBI-1.99** (Claude, 2026-12-20, slips of the unattended batch of PBI-1.78 and PBI-1.97; Adam approved the specification of the measure in chat, 2026-12-24 10:50; due 2026-12-28) — Two claims of the session's own in PR descriptions proved wrong (Process P-8 § 7).
+
+  1. **#600:** the coverage row said the test asserts that the comparison does not fail on an empty patch; it asserts only the verdict (a failing comparison also gives "no"). Found by the Crog review. Corrected in the description.
+  2. **#601:** the description said CI runs `bootstrap/test.sh` on the Windows and bash 3.2 legs; it runs once, on ubuntu (`scripts-test`); the legs run `bootstrap/test-bootstrap-project.sh`. Found by the Crog review. Corrected in the description. One more: the names of the four element cases of #603 said more than they assert (found by the review, fixed in a second head).
+
+  **Cause (inferred).** The sentences were written from the author's picture of the suite and the workflow, not read back from the test or the workflow file before the description was posted; each coverage row was written from what the test was meant to do.
+
+  **Measure.** Made 2026-12-24 in the product office, for every project, with its own entries PO-262 and PO-269: Process P-2 § 3 (5), product-office #1615. A claim in a PR description shows its proof there. What CI runs is said with the link of that run. A coverage row names the code it is about, and the red run shows the test failing without that code. `tools/proof/check.py` there lists the claims that show none; a session's post of such a description is refused, and no review of it starts. It would have exposed both: the check lists the sentence of #601, and `tools/proof/red_run.py`, run on the head of #600 that the review read, says that the test does not fail without `[ -n "$patch" ] || patch=0`. Not covered are names of tests that say more than they check, as in #603: they stay with the review, which Adam was told before he approved.
+
 ## Audit findings (2026-11-06)
 
 - **[DONE] PBI-1.42** (audit of 2026-11-06, finding F1, record `audits/ai-project-template-v2.md` in the product office; Adam's conditional accept, 2026-11-06; due 2026-11-20) — (§ 4): the template's own `STATUS.md` comment, lines 1 to 8, restates P-9 § 6 (2) to (4) without citing them. Done 2026-11-18: #478 replaced the comment at the top of `STATUS.md` with a citation of Process P-9 § 6.
