@@ -16,6 +16,11 @@ A bootstrapped project records the tag it was built from.
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- `.github/lock/` is the copy `2026-12-24-ba921c2` of the product office: the rule on a done entry that the Next step of `STATUS.md` still names takes an ID that ends in a letter, such as PBI-1.2a, for an entry of its own (product office PO-242, #642)
+- Rules edition `2026-12-25-bc32342` taken (PR #643)
+- Rules edition `2026-12-24-00e8c49` taken (PR #641)
+- Rules edition `2026-12-24-a63323a` taken (PR #640)
+- Rules edition `2026-12-24-eead55b` taken (PR #639)
 - Backlog: PBI-1.99 marked done and moved to `docs/BACKLOG-DONE.md`; its measure is the product office's, for every project: a pull request description shows the proof of its claims (Process P-2 § 3 (5), product-office #1615) (#636)
 - Rules edition `2026-12-24-cae103a` taken (PR #638)
 - `.github/lock/` is the copy `2026-12-24-ea57001` of the product office: a comment in `settings.sh` is another, and no rule of the lock changes (product office PO-242, #637)
