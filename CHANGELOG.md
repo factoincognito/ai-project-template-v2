@@ -17,6 +17,7 @@ A bootstrapped project records the tag it was built from.
 
 ### Changed
 - `.github/lock/` is the copy `2026-12-24-ba921c2` of the product office: the rule on a done entry that the Next step of `STATUS.md` still names takes an ID that ends in a letter, such as PBI-1.2a, for an entry of its own (product office PO-242, #642)
+- Rules edition `2026-12-25-bc32342` taken (PR #643)
 - Rules edition `2026-12-24-00e8c49` taken (PR #641)
 - Rules edition `2026-12-24-a63323a` taken (PR #640)
 - Rules edition `2026-12-24-eead55b` taken (PR #639)
