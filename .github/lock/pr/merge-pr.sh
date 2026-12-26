@@ -58,10 +58,10 @@
 #     review:" comment holds no threat model (P-3 § 3 (1));
 #   - it changes a file that needs a review (all but `ungated_paths`), its description has no line
 #     "Review-exempt: wording" or it has a verdict all the same, and its latest "Crog review:" comment is not an APPROVE that names
-#     the head, the session link and ID and a threat model and was posted after the last check run
-#     of the head finished, but for the run named `description`, which an edit of the description
-#     starts again (P-3 §§ 1 (2), 2 (5), 3 (1)). Only a comment of an owner, member or collaborator
-#     counts.
+#     the head, the session link and ID and a threat model, has a section "Seen and not raised" and
+#     was posted after the last check run of the head finished, but for the run named `description`,
+#     which an edit of the description starts again (P-3 §§ 1 (2), 2 (5), 3 (1) and (10)). Only a
+#     comment of an owner, member or collaborator counts.
 # Whatever cannot be read or judged refuses: the rules fail closed. Why each rule is as it is stands
 # at the rule. The script does not judge a review; it reads what the comment names.
 #
@@ -924,6 +924,7 @@ if [ "$pr_ok" = 1 ]; then
       [ "$no_threat" = 0 ] || reasons+=("$no_threat Crog review: comment(s) of PR #$pr hold no statement of the threat model (Process P-3 § 3 (1))") # rule: verdict-threat-earlier
     fi
   fi
+  unraised_from='2026-12-27T00:00:00Z' # the first moment of the rule verdict-unraised
   if [ "$cmts_ok" = 1 ] && [ -n "${gated:-}" ]; then
     verdict="$(jq -s -c "[.[] | $reviewer | select((.body // \"\") | startswith(\"Crog review:\"))] | sort_by(.created_at) | last // empty" "$cmts")"
     [ -n "$verdict" ] || [ "$wording" = 1 ] || reasons+=("PR #$pr changes files that need a review ($gated) and has no Crog review: comment") # rule: verdict-none
@@ -935,6 +936,10 @@ if [ "$pr_ok" = 1 ]; then
       [[ "$vbody" =~ $link_re ]] || reasons+=("the latest Crog review: comment has no session link")                                    # rule: verdict-link
       [[ "$vbody" =~ $uuid_re ]] || reasons+=("the latest Crog review: comment has no session ID in UUID form")                         # rule: verdict-uuid
       grep -qiF -- "threat model" <<<"$vbody" || reasons+=("the latest Crog review: comment holds no statement of the threat model")    # rule: verdict-threat
+      # What the reviewer saw and left out stands in the verdict, or that there is nothing (PO-264). Of the
+      # line that opens the section only its marks, quotes and number may stand before the words. The
+      # verdicts from before the rule are not held to it, or the weekly report would name each of their PRs.
+      { [[ "$vtime" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$ ]] && [[ "$vtime" < "$unraised_from" ]]; } || grep -qiE -- '^[^[:alpha:]]*seen and not raised' <<<"$vbody" || reasons+=("the latest Crog review: comment has no section \"Seen and not raised\" (Process P-3 § 3 (10))") # rule: verdict-unraised
       last_ci="$(jq -r 'select(.name != "description") | .completed_at // empty' "$runs" 2>&1 | sort | tail -n 1)"
       { [ ! -s "$runs" ] || [ -n "${pending:-}" ] || { [[ "$last_ci" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$ ]] && [[ "$vtime" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$ ]] && ! [[ "$vtime" < "$last_ci" ]]; }; } || reasons+=("the latest Crog review: comment was posted at $vtime, not after the last check run of the head finished ($last_ci)") # rule: verdict-after-ci
     fi

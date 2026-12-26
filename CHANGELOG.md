@@ -16,6 +16,17 @@ A bootstrapped project records the tag it was built from.
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- `.github/lock/` is the copy `2026-12-26-0e27f9d` of the product office: the merge script refuses a pull request whose latest verdict, from 2026-12-27 on, has no section "Seen and not raised" (product office PO-264, #654)
+- Rules edition `2026-12-26-0e27f9d` taken (PR #653)
+- Rules edition `2026-12-26-d931afc` taken (PR #652)
+- Rules edition `2026-12-26-0a057ff` taken (PR #651)
+- Rules edition `2026-12-26-2c9a8f7` taken (PR #650)
+- Rules edition `2026-12-26-6d99d6d` taken (PR #649)
+- Rules edition `2026-12-25-66de2ad` taken (PR #648)
+- Rules edition `2026-12-25-0a21713` taken (PR #647)
+- Rules edition `2026-12-25-1b22bbb` taken (PR #646)
+- Rules edition `2026-12-25-e1e659a` taken (PR #645)
+- Rules edition `2026-12-25-7e24cee` taken (PR #644)
 - `.github/lock/` is the copy `2026-12-24-ba921c2` of the product office: the rule on a done entry that the Next step of `STATUS.md` still names takes an ID that ends in a letter, such as PBI-1.2a, for an entry of its own (product office PO-242, #642)
 - Rules edition `2026-12-25-bc32342` taken (PR #643)
 - Rules edition `2026-12-24-00e8c49` taken (PR #641)
