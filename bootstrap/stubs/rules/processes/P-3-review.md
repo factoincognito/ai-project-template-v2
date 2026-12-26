@@ -26,6 +26,8 @@ Every review contains, without being asked:
 (6) at the end of every approval, an explicit list of what was not verified;
 (7) its findings, which are only correctness gaps and gaps against the stated requirement (the specification, the item or decision the change carries out, these Rules and the project's standards); of a finding of an earlier round it does not repeat the text and says only whether the change since the last reviewed head fixes it.
 (8) a check against § 27 (1): every file and every hunk of the diff belongs to the one fix the PR is for; a change that does not is a finding.
+(9) the output behind every outcome it states: for each run of tests or other check, the command and the last lines that it printed, in a fenced block.
+(10) a section "Seen and not raised": every departure from the stated requirement, certain or possible, that the reviewer saw and did not make a finding, with the reason, or that there is none.
 
 P-3 § 4 Verdict
 (1) The reviewer posts its verdict as a comment on the PR. A verdict of Crog reads "Crog review: APPROVE" or "Crog review: CHANGES NEEDED"; a verdict of changes needed lists the required fixes.
