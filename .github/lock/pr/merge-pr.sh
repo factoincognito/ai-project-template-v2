@@ -56,6 +56,7 @@
 #     entry with a measure that is not made and no due date (P-8 § 7 (4));
 #   - a comment of the account that opened the PR names no session (P-2 § 4 (5)), or a "Crog
 #     review:" comment holds no threat model (P-3 § 3 (1));
+#   - it holds a comment of another session that no comment of its own session links (P-2 § 5 (6));
 #   - it changes a file that needs a review (all but `ungated_paths`), its description has no line
 #     "Review-exempt: wording" or it has a verdict all the same, and its latest "Crog review:" comment is not an APPROVE that names
 #     the head, the session link and ID and a threat model, has a section "Seen and not raised" and
@@ -960,6 +961,42 @@ if [ "$merged" = 1 ]; then
     merge_text="$(tac <<<"$merge_text" | awk '/^[[:space:]]*$/ { next } /^[A-Za-z][A-Za-z0-9-]*:[[:space:]]/ { print; next } { exit }')"
     grep -qE "$sid_re" <<<"$merge_text" || reasons+=("the merge commit ${merge_commit:0:7} has no Session-ID: trailer line with a UUID at its end (Process P-2 § 4 (5))")                # rule: merged-sid
     grep -qE "$cs_re" <<<"$merge_text" || reasons+=("the merge commit ${merge_commit:0:7} has no Claude-Session: trailer line with a session link at its end (Process P-2 § 4 (5))") # rule: merged-link
+  fi
+fi
+
+# ---------- the comments of other sessions ----------
+
+# No tool tells a session of a comment on its PR, so the merge waits until it has read what another
+# session wrote there: a comment of an own session links it (Process P-2 § 5 (6), PO-333). A comment is of
+# the session that it names last, where it is signed. Own is a session that a commit of the PR names, that
+# takes the claim over in a comment, or that merges, which --check does not know; all of them post from the
+# account that opened the PR. A comment takes the claim over when it begins with the words of P-2 § 6 (4):
+# elsewhere they can stand in a condition, a question or a quote. A verdict signs for the session that
+# started the reviewer. Comments from before the rule are not held to it, or the weekly report would name
+# each of their PRs; one whose time cannot be read is.
+heard_from='2026-12-28T00:00:00Z' # the first moment of the rule comment-heard
+if [ "${cmts_ok:-0}" = 1 ] && [ "${commits_ok:-0}" = 1 ] && [ -n "$author" ]; then
+  # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
+  heard_prog='
+    def signer: [(.body // "") | scan($link)] | last;
+    def takes_over: (.body // "") | test("\\A\\s*This session takes (the|this) (claim|PR) over\\b");
+    def early: ((.created_at | strings | select(test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z\\z"))) // $from) < $from;
+    [$cm[] | select((.user.login? // "") == $a)] as $said
+    | ([.[].commit.message | split("\n")[] | select(startswith("Claude-Session: ")) | scan($link)]
+       + [$said[] | select(takes_over) | signer // empty]
+       + [$merging | scan($link)]) as $own
+    | def ours: signer | IN($own[]);
+      $said[]
+    | select(signer != null and (ours | not) and (early | not) and ((.body | startswith("Crog review:")) | not))
+    | . as $c
+    | select(any($said[]; ours and (.body | test("#issuecomment-\($c.id)\\b"))) | not)
+    | "\(.html_url) (\(signer))"'
+  if ! heard_out="$(jq -s -r --arg link "$link_re" --arg a "$author" --arg from "$heard_from" --arg merging "$session_link${merge_text:-}" --slurpfile cm "$cmts" "$heard_prog" "$commits" 2>&1)"; then
+    reasons+=("cannot judge the comments of other sessions on PR #$pr: $heard_out") # rule: comment-heard-judge
+  else
+    while IFS= read -r unheard; do
+      [ -z "$unheard" ] || reasons+=("PR #$pr holds a comment of another session that no comment of its own session links: $unheard. Read it, and post a comment that links it and says what becomes of it (Process P-2 § 5 (6))") # rule: comment-heard
+    done <<<"$heard_out"
   fi
 fi
 
