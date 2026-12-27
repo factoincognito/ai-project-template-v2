@@ -17,8 +17,7 @@ carry a Co-Authored-By trailer.
 
 ### Prerequisites
 - The Claude app, for Clead (the chat where you plan and decide)
-- VS Code with the Claude Code extension, for Crog (optional: Clead can
-  also start Crog itself)
+- VS Code, to read, build and debug the code (optional)
 - A GitHub account, and git
 
 ### Creating a project from the template
@@ -309,24 +308,12 @@ project whose setup has not finished" gives the same command with
 `--resume`, which finishes the setup.
 
 ### Working setup
-Run the Claude app next to VS Code. In the Claude app, create a Claude
-Project for this repo, add the repo to that Claude Project (give it
-access when asked), and start a chat inside the Claude Project;
-`CLAUDE.md` loads from the repo. Before the first task, ask Clead to
-summarise `memory/context.md`: if it can describe the project, the
-decisions made and the open questions, it is oriented. In VS Code, open
-your clone and use a Claude Code tab if you want to run Crog yourself.
-
-Keep one Claude Project per repo, so what Clead learns in one project
-never mixes with another (`docs/decisions/0001-rebuild-workflow.md`,
-§6, "Cowork project setup"; written for Cowork, the reasoning is the
-same).
-
-### Starting later sessions
-In the Claude app, start a new chat inside the project's Claude Project
-(it already has the repo). Clead carries out the session startup that
-`CLAUDE.md` points to. The first thing you say is the first thing that
-matters.
+Work on the template itself starts from the product office: a chat in
+its Claude Project, which attaches this repository when the work needs
+it (product-office `RULES.md` §§ 21 and 23 (5), Process P-1). Clead
+starts Crog itself. VS Code is for reading, building and debugging the
+code in your clone. A project made from the template has a README of its
+own, whose "Working setup" says how to work on it.
 
 ## The team
 
@@ -334,7 +321,7 @@ matters.
 |---|---|---|
 | Product Owner | [PO NAME] | Claude app |
 | Tech Owner / Reviewer | Clead (Claude) | Claude app |
-| Senior Developer / Implementer | Crog (Claude Code) | VS Code, or an agent Clead starts |
+| Senior Developer / Implementer | Crog (Claude Code) | an agent Clead starts |
 
 ## Workflow
 

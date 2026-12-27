@@ -76,9 +76,8 @@ To work on the project with Claude afterwards:
   month when paid monthly, plus tax where it applies (prices as
   https://claude.com/pricing showed them on 2026-10-29).
 - **The Claude app** (https://claude.ai), where you plan and decide.
-- Later, if you want to watch or run the coding part yourself: VS Code
-  (a free program for editing code) with its Claude Code extension.
-  Not needed to start.
+- Later, if you want to read or run the code yourself: VS Code (a free
+  program for editing code). Not needed to start.
 
 ## Start here
 
