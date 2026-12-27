@@ -53,7 +53,8 @@
 #     or lists one under a wrong day (P-4 § 5 (1)), where the project keeps one;
 #   - a STATUS.md it changes has not the form of P-9 § 6 (2) or an old "Last update", a Next step
 #     still names an entry the PR marks done (P-9 § 6 (3), (4)), or a backlog it changes has an open
-#     entry with a measure that is not made and no due date (P-8 § 7 (4));
+#     entry with a measure that is not made and no due date (P-8 § 7 (4)), or a line of "Waiting for
+#     Adam" without Clead's recommendation or without an entry (P-9 § 3 (1));
 #   - a comment of the account that opened the PR names no session (P-2 § 4 (5)), or a "Crog
 #     review:" comment holds no threat model (P-3 § 3 (1));
 #   - it holds a comment of another session that no comment of its own session links (P-2 § 5 (6));
@@ -703,10 +704,13 @@ changed() {
 # STATUS.md, or one with no Next step, is not judged; a STATUS.md that cannot be read refuses.
 #
 # The backlog: a PR that changes it leaves no open entry with a measure that is not made and no due
-# date in its notes (P-8 § 7 (4), check_backlog_slips.py). A backlog that is gone is not judged.
+# date in its notes (P-8 § 7 (4), check_backlog_slips.py), and no line of "Waiting for Adam" without
+# Clead's recommendation or without an entry, of any project's prefix (P-9 § 3 (1),
+# check_waiting.py). A backlog that is gone is not judged.
+waiting_from='2026-12-28T00:00:00Z' # the first moment of the rule waiting: --merged leaves an earlier merge alone
 judge_records() {
   local status="$1" backlog="$2" done_file="$3" prefixes line status_changed=0 status_text="" status_got="" status_answer=""
-  local claim_day last_update form nopatch marked="[]" marked_ok=0 named named_list slips slips_rc
+  local claim_day last_update form nopatch marked="[]" marked_ok=0 named named_list slips slips_rc waiting waiting_rc
   shift 3
   prefixes="$(IFS='|' && echo "$*")"
   changed "$status" && status_changed=1
@@ -795,7 +799,7 @@ judge_records() {
   if changed "$backlog"; then
     at_head "$backlog"
     if [ "$got" = unreadable ]; then
-      reasons+=("cannot read $backlog at the head ${head:0:7}, so its slip entries cannot be checked (Process P-8 § 7 (4)): ${answer:-no answer}") # rule: slips-read
+      reasons+=("cannot read $backlog at the head ${head:0:7}, so its slip entries and its lines for Adam cannot be checked (Process P-8 § 7 (4), P-9 § 3 (1)): ${answer:-no answer}") # rule: slips-read
     elif [ "$got" = ok ]; then
       slips="$(python3 -I -B "$here/check_backlog_slips.py" "$work/file" "$backlog" "$@" 2>&1)"
       slips_rc=$?
@@ -809,10 +813,22 @@ judge_records() {
       elif [ "$slips_rc" != 0 ]; then
         reasons+=("cannot judge the slip entries of $backlog: $slips") # rule: slips-judge
       fi
+      if [ -z "$until" ] || [[ ! "$until" < "$waiting_from" ]]; then
+        waiting="$(python3 -I -B "$here/check_waiting.py" "$work/file" ${every_prefix[@]+"${every_prefix[@]}"} 2>&1)"
+        waiting_rc=$?
+        if [ "$waiting_rc" = 1 ]; then
+          while IFS= read -r line; do
+            reasons+=("$backlog: \"Waiting for Adam\", $line (Process P-9 § 3 (1))") # rule: waiting
+          done <<<"$waiting"
+        elif [ "$waiting_rc" != 0 ]; then
+          reasons+=("cannot judge the lines of $backlog that wait for Adam: $waiting") # rule: waiting-judge
+        fi
+      fi
     fi
   fi
 }
 
+mapfile -t every_prefix < <(jq -r '[.[].records[].prefixes[]] | unique[]' "${settings_file:-$here/projects.json}")
 if [ "$pr_ok" = 1 ] && [ "${files_ok:-0}" = 1 ]; then
   while IFS= read -r record_set; do
     mapfile -t record < <(jq -r '(.status // ""), (.backlog // ""), (.done // ""), .prefixes[]' <<<"$record_set")
