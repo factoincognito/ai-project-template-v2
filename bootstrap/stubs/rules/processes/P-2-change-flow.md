@@ -30,12 +30,13 @@ P-2 § 5 Other sessions' work
 (2) A session does not edit files another open PR claims. It comments on that PR and settles the overlap there. Without an answer, the later claim (the higher PR number) waits until the earlier one is merged or closed.
 (3) A file to which many sessions add entries (a backlog, a staging file) is claimed per entry or section, not as a whole. Before numbering a new entry, the session checks the default branch and the open PRs that change the file; before merging, it merges the default branch in once more where, since the session last merged it in, the default branch has changed a file of the PR or the numbering of an entry, and renumbers if the number was taken.
 (4) Listing PRs and merging the default branch into one's branch are allowed at any time, also during a review or fix round.
+(6) Before it merges a PR, the session that drives it reads each comment that another session wrote there, since no tool tells a session of a comment on its PR, and answers it with a comment that links it and says what becomes of it. A comment is of the session that signs it, the last that it names (P-2 § 4 (5)). The PR's own sessions are those that a commit of the PR names, that take the claim over (P-2 § 6 (4)) or that merge it. A verdict (Process P-3 § 4) needs no answer.
 
 P-2 § 6 Abandoned claims
 (1) A claim with no new commit or comment from its session for 7 days is abandoned, unless it waits on the product owner, a review or a fix prompt.
 (2) Another session may then say on it that it takes the files over, and go ahead in its own claim PR. Once its own PR carries those files, it closes the abandoned PR with a comment linking its own.
 (3) If the first session comes back, it settles the overlap on the new claim, which goes first.
-(4) A claim of the session that wrote a handover at the stop of Process P-8 § 5 (4), which the handover gives by repository and PR number, may be taken over by the session the handover is for, without the 7 days of (1), by a comment on the claim PR that says it takes the claim over and names the session as P-2 § 4 (5) sets out. (1) to (3) apply to every other case and to every other session.
+(4) A claim of the session that wrote a handover at the stop of Process P-8 § 5 (4), which the handover gives by repository and PR number, may be taken over by the session the handover is for, without the 7 days of (1), by a comment on the claim PR that begins with the words "This session takes the claim over" and names the session as P-2 § 4 (5) sets out. (1) to (3) apply to every other case and to every other session.
 
 P-2 § 7 Conflicts
 (1) On a conflict, the session merges the default branch into its branch and keeps both sides' content where possible.
