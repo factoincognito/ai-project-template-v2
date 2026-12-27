@@ -25,18 +25,17 @@ The setup then finishes, and removes this section and `.github/README.md`.
 
 ### Prerequisites
 - The Claude app, for Clead (the chat where you plan and decide)
-- VS Code with the Claude Code extension, for Crog (optional: Clead can
-  also start Crog itself)
+- VS Code, to read, build and debug the code (optional)
 - A GitHub account, and git
 
 ### Working setup
-Run the Claude app next to VS Code. In the Claude app, create a Claude
-Project for this repo, add the repo to that Claude Project (give it
-access when asked), and start a chat inside the Claude Project;
-`CLAUDE.md` loads from the repo. Before the first task, ask Clead to
-summarise `memory/context.md` and `memory/project.md`: if it can
-describe the project and its goals, it is oriented. In VS Code, open
-your clone and use a Claude Code tab if you want to run Crog yourself.
+In the Claude app, create a Claude Project for this repo, add the repo
+to that Claude Project (give it access when asked), and start a chat
+inside the Claude Project; `CLAUDE.md` loads from the repo. Before the
+first task, ask Clead to summarise `memory/context.md` and
+`memory/project.md`: if it can describe the project and its goals, it is
+oriented. Clead starts Crog itself, as an agent of its own session. VS
+Code is for reading, building and debugging the code in your clone.
 
 Keep one Claude Project per repo, so what Clead learns in one project
 never mixes with another.
@@ -55,8 +54,8 @@ from another place. The project itself is kept on GitHub, so nothing
 has to be moved from one computer to the other.
 
 If you work only in the Claude app, step 4 is all you need on the other
-computer. Steps 1 to 3 give you a copy of the project to work on in VS
-Code with Claude Code.
+computer. Steps 1 to 3 give you a copy of the project to read, build and
+debug in VS Code.
 
 On the other computer, once:
 
@@ -92,14 +91,14 @@ On the other computer, once:
    git config user.email "you@example.com"
    ```
 
-   To work on the copy in VS Code, this computer also needs what the
+   To build the copy in VS Code, this computer also needs what the
    project's kind of code runs on, and its first-time setup:
    `docs/DEV_INFRASTRUCTURE.md`, "New machine setup", steps 2 and 4.
 
 4. In the Claude app, sign in with the same Claude account and open
    this project's Claude Project, as on your first computer. The Claude
-   app needs nothing else on this computer; the copy is for working in
-   VS Code with Claude Code.
+   app needs nothing else on this computer; the copy is for reading,
+   building and debugging the code in VS Code.
 
 ## The team
 
@@ -107,7 +106,7 @@ On the other computer, once:
 |---|---|---|
 | Product Owner | [PO NAME] | Claude app |
 | Tech Owner / Reviewer | Clead (Claude) | Claude app |
-| Senior Developer / Implementer | Crog (Claude Code) | VS Code, or an agent Clead starts |
+| Senior Developer / Implementer | Crog (Claude Code) | an agent Clead starts |
 
 ## Workflow
 

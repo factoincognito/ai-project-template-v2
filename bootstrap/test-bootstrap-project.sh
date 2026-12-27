@@ -16971,13 +16971,14 @@ test_template_readme_lists_the_readme_only_steps() {
 }
 
 test_readmes_say_to_chat_inside_a_claude_project_as_the_script_does() {
-  # End-to-end run 1, finding 10: the README's "After the script" and both
-  # READMEs' "Working setup" say what the script's last step says: create
-  # a Claude Project, give it the project, chat inside it. Both READMEs'
-  # "Starting later sessions" start the chat inside that Claude Project
-  # (review of #206, N2), and none of these sections writes "Claude
-  # project" in lower case (N3).
-  local body f t
+  # End-to-end run 1, finding 10: the README's "After the script" and the
+  # "Working setup" of the README a made project gets say what the script's
+  # last step says: create a Claude Project, give it the project, chat
+  # inside it. That README's "Starting later sessions" starts the chat
+  # inside that Claude Project (review of #206, N2), and neither section
+  # writes "Claude project" in lower case (N3). Work on the template itself
+  # starts elsewhere: test_no_readme_offers_to_run_crog_outside_cleads_session.
+  local body t
   body="$(section_of "$TEMPLATE_README" '### Creating a project from the template' '^##' | tr '\n' ' ' | sed 's/  */ /g')"
   body="${body#*After the script: }"
   body="${body%%. *}"
@@ -16985,16 +16986,34 @@ test_readmes_say_to_chat_inside_a_claude_project_as_the_script_does() {
     grep -qF -- "$t" <<<"$WHAT_NEXT" || die "the test's next step lacks: $t (test is stale)"
     grep -qF -- "$t" <<<"$body" || die "the README's After the script lacks: $t"
   done
-  for f in "$TEMPLATE_README" "$STUB_README"; do
-    body="$(section_of "$f" '### Working setup' '^##' | tr '\n' ' ' | sed 's/  */ /g')"
-    for t in 'create a Claude Project' 'to that Claude Project' 'start a chat inside the Claude Project'; do
-      grep -qF -- "$t" <<<"$body" || die "$f: Working setup lacks: $t"
-    done
-    ! grep -qF 'Claude project' <<<"$body" || die "$f: Working setup writes Claude project in lower case"
-    body="$(section_of "$f" '### Starting later sessions' '^##' | tr '\n' ' ' | sed 's/  */ /g')"
-    grep -qF "start a new chat inside the project's Claude Project" <<<"$body" ||
-      die "$f: Starting later sessions does not start the chat inside the project's Claude Project"
+  body="$(section_of "$STUB_README" '### Working setup' '^##' | tr '\n' ' ' | sed 's/  */ /g')"
+  for t in 'create a Claude Project' 'to that Claude Project' 'start a chat inside the Claude Project'; do
+    grep -qF -- "$t" <<<"$body" || die "$STUB_README: Working setup lacks: $t"
   done
+  ! grep -qF 'Claude project' <<<"$body" || die "$STUB_README: Working setup writes Claude project in lower case"
+  body="$(section_of "$STUB_README" '### Starting later sessions' '^##' | tr '\n' ' ' | sed 's/  */ /g')"
+  grep -qF "start a new chat inside the project's Claude Project" <<<"$body" ||
+    die "$STUB_README: Starting later sessions does not start the chat inside the project's Claude Project"
+}
+
+test_no_readme_offers_to_run_crog_outside_cleads_session() {
+  # Crog runs as an agent of Clead's session (§ 34 (2) of the Rules), so no
+  # README sends its reader to a Claude Code tab in VS Code for it, and the
+  # team table names no other place. Work on the template itself starts from
+  # the product office (§ 21 there), and its README says so.
+  local body f
+  for f in "$TEMPLATE_README" "$STUB_README" "$REPO/bootstrap/bootstrapper-README.md"; do
+    body="$(tr '\n' ' ' <"$f" | sed 's/  */ /g')"
+    ! grep -oiE '.{0,40}(claude code (extension|tab)|with claude code|run (crog|the coding part) yourself).{0,40}' <<<"$body" >&2 ||
+      die "$f offers to run Crog from VS Code (above)"
+  done
+  for f in "$TEMPLATE_README" "$STUB_README"; do
+    grep -qxF '| Senior Developer / Implementer | Crog (Claude Code) | an agent Clead starts |' "$f" ||
+      die "$f: the team table does not say that Clead starts Crog"
+  done
+  body="$(section_of "$TEMPLATE_README" '### Working setup' '^##' | tr '\n' ' ' | sed 's/  */ /g')"
+  grep -qF 'Work on the template itself starts from the product office' <<<"$body" ||
+    die "$TEMPLATE_README: Working setup does not start from the product office"
 }
 
 test_after_the_script_points_to_claudes_help_pages_and_names_the_github_steps() {
