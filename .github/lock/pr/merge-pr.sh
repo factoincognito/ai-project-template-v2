@@ -707,7 +707,11 @@ changed() {
 # date in its notes (P-8 § 7 (4), check_backlog_slips.py), and no line of "Waiting for Adam" without
 # Clead's recommendation or without an entry, of any project's prefix (P-9 § 3 (1),
 # check_waiting.py). A backlog that is gone is not judged.
-waiting_from='2026-12-28T00:00:00Z' # the first moment of the rule waiting: --merged leaves an earlier merge alone
+#
+# An open PR is held to the rule on the lines for Adam whatever the day. The moment below bounds
+# --merged alone: a PR that merged before it is not held to that rule, or the weekly report would
+# name the PRs from before the rule (PO-344).
+waiting_merged_from='2026-12-28T00:00:00Z'
 judge_records() {
   local status="$1" backlog="$2" done_file="$3" prefixes line status_changed=0 status_text="" status_got="" status_answer=""
   local claim_day last_update form nopatch marked="[]" marked_ok=0 named named_list slips slips_rc waiting waiting_rc
@@ -813,7 +817,7 @@ judge_records() {
       elif [ "$slips_rc" != 0 ]; then
         reasons+=("cannot judge the slip entries of $backlog: $slips") # rule: slips-judge
       fi
-      if [ -z "$until" ] || [[ ! "$until" < "$waiting_from" ]]; then
+      if [ -z "$until" ] || [[ ! "$until" < "$waiting_merged_from" ]]; then
         waiting="$(python3 -I -B "$here/check_waiting.py" "$work/file" ${every_prefix[@]+"${every_prefix[@]}"} 2>&1)"
         waiting_rc=$?
         if [ "$waiting_rc" = 1 ]; then

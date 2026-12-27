@@ -16,8 +16,10 @@ A bootstrapped project records the tag it was built from.
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- `.github/lock/` is the copy `2026-12-27-43df672` of the product office: in the merge script the date beside the rule on the lines that wait for Adam is named for what it bounds, pull requests that have merged; what the script does stays as it is (product office PO-344, #663)
+- Rules edition `2026-12-27-314a2d0` taken (PR #662)
 - The READMEs no longer offer to run Crog from VS Code: Clead starts Crog, as an agent of its own session. The template's own README sends work on the template to the product office. The good pull request title in `docs/DEV_INFRASTRUCTURE.md` has the form that Process P-2 § 2 (3) sets (product office PO-288, #658)
-- `.github/lock/` is the copy `2026-12-27-ef99447` of the product office: the merge script refuses a pull request that changes a backlog, from 2026-12-28 on, while a line of its section "Waiting for Adam", if it has one, lacks a recommendation or the ID of an entry (product office PO-202, #661)
+- `.github/lock/` is the copy `2026-12-27-ef99447` of the product office: the merge script refuses a pull request that changes a backlog while a line of its section "Waiting for Adam", if it has one, lacks a recommendation or the ID of an entry (product office PO-202, #661)
 - Rules edition `2026-12-27-ef99447` taken (PR #660)
 - Rules edition `2026-12-27-e1250ea` taken (PR #659)
 - `.github/lock/` is the copy `2026-12-27-769294b` of the product office: the merge script refuses a pull request while it holds a comment of another session, from 2026-12-28 on, that no comment of its own session links (product office PO-333, #656)
