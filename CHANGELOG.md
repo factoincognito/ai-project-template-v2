@@ -16,6 +16,9 @@ A bootstrapped project records the tag it was built from.
 - `.github/scripts/merge-pr.sh` and `.github/scripts/pr-description-check.sh`, ported from acuteping, with their tests (`tools/test-merge-pr.sh`, `tools/test-pr-description-check.sh`) wired into the Bootstrapper workflow and its coverage gate, and `.github/workflows/pr-description.yml`; `RULES.md` L § 14 makes the merge script mandatory (PBI-1.90, #567)
 
 ### Changed
+- `.github/lock/` is the copy `2026-12-27-769294b` of the product office: the merge script refuses a pull request while it holds a comment of another session, from 2026-12-28 on, that no comment of its own session links (product office PO-333, #656)
+- Rules edition `2026-12-27-769294b` taken (PR #657)
+- Rules edition `2026-12-26-494a353` taken (PR #655)
 - `.github/lock/` is the copy `2026-12-26-0e27f9d` of the product office: the merge script refuses a pull request whose latest verdict, from 2026-12-27 on, has no section "Seen and not raised" (product office PO-264, #654)
 - Rules edition `2026-12-26-0e27f9d` taken (PR #653)
 - Rules edition `2026-12-26-d931afc` taken (PR #652)
